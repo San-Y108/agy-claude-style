@@ -7192,8 +7192,63 @@
     }
   }
 
+  function triggerAddFileToComposer(targetEl) {
+    const activeCard =
+      targetEl?.closest?.('.surface-composer-card') ||
+      document.activeElement?.closest?.('.surface-composer-card') ||
+      (() => {
+        const cards = Array.from(document.querySelectorAll('[data-testid="agent-input-box"] .surface-composer-card'));
+        return cards.find((c) => !c.closest('[data-testid="subagent-tab-conversation"]')) || cards[0] || null;
+      })();
+    if (!activeCard) return false;
+    const inputBox = activeCard.closest('[data-testid="agent-input-box"]') || activeCard;
+    const fileInput =
+      activeCard.querySelector('.agy-composer-footer input[type="file"]') ||
+      activeCard.querySelector('input[type="file"]') ||
+      inputBox.querySelector('input[type="file"]');
+    if (fileInput && typeof fileInput.click === 'function') {
+      try {
+        fileInput.click();
+        return true;
+      } catch {}
+    }
+    const addBtn =
+      activeCard.querySelector('.agy-composer-footer > div:nth-child(1) > button[aria-haspopup="menu"]') ||
+      activeCard.querySelector('.agy-composer-footer button[aria-haspopup="menu"]');
+    if (addBtn && typeof addBtn.click === 'function') {
+      try {
+        addBtn.click();
+        return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  function isAddFileShortcutEvent(ev) {
+    if (!ev || ev.repeat || ev.altKey || ev.shiftKey) return false;
+    const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent || '');
+    const modOk = isMac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
+    if (!modOk) return false;
+    const k = String(ev.key || '').toLowerCase();
+    return k === 'u' || ev.code === 'KeyU';
+  }
+
   function onDocKeyDown(ev) {
     if (featuresConsume('onKeyDown', ev)) return;
+    if (isAddFileShortcutEvent(ev)) {
+      const t = ev.target;
+      const inUnrelatedField =
+        t &&
+        t.tagName &&
+        /^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName) &&
+        !t.closest?.('[data-testid="agent-input-box"]');
+      if (!inUnrelatedField && triggerAddFileToComposer(t)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+        return;
+      }
+    }
     if (ev.key === 'Escape') {
       const hadPopover = Boolean(openPopover || openEffortPop);
       if (openPopover) closeContextPopover();
