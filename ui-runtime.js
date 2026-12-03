@@ -3874,6 +3874,8 @@
       botBar.remove();
     }
 
+    syncComposerActionOffset(card);
+
     // 3. Rim Progress Border (data-ag-cs-rim on composerShell + proportional .ag-cs-hud-rim-progress)
     let rimBar = card.querySelector('.ag-cs-hud-rim-progress');
     if (cfg.hudRimProgress === true) {
@@ -5250,6 +5252,23 @@
     }
   }
 
+  function syncComposerActionOffset(card) {
+    if (!card || cfg.composerRestyle === false) {
+      if (card?.style) card.style.removeProperty('--ag-cs-action-bottom');
+      return;
+    }
+    const inputWrap = card.querySelector(':scope > div.relative.w-full');
+    if (!inputWrap) return;
+    const cardH = card.clientHeight || card.offsetHeight || 0;
+    const inputH = inputWrap.offsetHeight || 0;
+    if (cardH <= 0 || inputH <= 0) return;
+    const distBelowInput = Math.max(0, cardH - (inputWrap.offsetTop + inputH));
+    const nextBottom = `${Math.round(distBelowInput + 10)}px`;
+    if (card.style.getPropertyValue('--ag-cs-action-bottom') !== nextBottom) {
+      card.style.setProperty('--ag-cs-action-bottom', nextBottom);
+    }
+  }
+
   function syncCrabClearance(card, inputBox, active) {
     if (!inputBox) return;
     const composerShell = card.closest('#antigravity\\.agentSidePanelInputBox') || card.parentElement;
@@ -5462,6 +5481,7 @@
       }
       updateFooterWidgets(card, footer, baseData);
       syncSurroundHud(card, footer, baseData);
+      syncComposerActionOffset(card);
       if (card === primaryCard) syncTurnBadges(cached);
     }
 
@@ -7593,6 +7613,9 @@
       document.querySelectorAll('[data-ag-cs-rim]').forEach((el) => {
         el.removeAttribute('data-ag-cs-rim');
         el.style.removeProperty('--ag-cs-rim-color');
+      });
+      document.querySelectorAll('.surface-composer-card').forEach((el) => {
+        if (el.style) el.style.removeProperty('--ag-cs-action-bottom');
       });
       document
         .querySelectorAll(

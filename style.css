@@ -1082,10 +1082,20 @@ html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div .rel
 }
 
 /* Send button & Cancel button: pinned inside Tier 1 right edge with crisp ↵ glyph */
+html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card:has(> .ag-cs-hud-bottom-bar) {
+  --ag-cs-action-bottom-fallback: 77px;
+}
+html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-hud-compact="on"] .surface-composer-card:has(> .ag-cs-hud-bottom-bar) {
+  --ag-cs-action-bottom-fallback: 69px;
+}
+
 html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card [data-testid="send-button"],
-html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card [data-testid="input-cancel-button"] {
+html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card [data-testid="input-cancel-button"],
+html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card [data-testid="stop-button"],
+html[data-ag-cs-style][data-ag-cs-composer="on"] .surface-composer-card [data-testid="cancel-button"] {
   position: absolute !important;
-  bottom: 43px !important;
+  top: auto !important;
+  bottom: var(--ag-cs-action-bottom, var(--ag-cs-action-bottom-fallback, 43px)) !important;
   right: 8px !important;
   z-index: 6 !important;
   width: 26px !important;
