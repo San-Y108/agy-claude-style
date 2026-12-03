@@ -1,7 +1,7 @@
 {
   "name": "agy-claude-style",
-  "version": "4.1.0",
-  "description": "AGY Claude Style — Claude Code / dsh-claude-style studio UI theme, customizable color engine, dynamic local wallpapers, interactive ASCII ripple field, usage dashboard, and pixel crab mascot for Google Antigravity.",
+  "version": "4.2.0",
+  "description": "AGY Claude Style — Claude Code studio UI theme, customizable color engine, dynamic local wallpapers, usage dashboard, pixel crab mascot, and per-subagent mini-Clawd indicators for Google Antigravity.",
   "private": true,
   "bin": {
     "agy-claude-style": "./scripts/cli.mjs"

@@ -1,9 +1,9 @@
 # AGY Claude Style - Windows One-Liner Installer / Updater / Uninstaller
 # Zero external dependencies (no Git or Node.js required on target machine).
 # Install / Update:
-#   irm https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.ps1 | iex
 # Uninstall:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.ps1))) -Uninstall
 [CmdletBinding()]
 param(
   [switch]$Uninstall,
@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PluginName = 'agy-claude-style'
 $SidecarName = 'agy-claude-style/panel'
-$RepoOwner = '0DNANCY'
+$RepoOwner = 'San-Y108'
 $RepoName = 'agy-claude-style'
 $UninstallRegKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgyClaudeStyle'
 

@@ -283,6 +283,7 @@
 
     setAttrIfChanged(html, 'data-ag-cs-glass', cfg.glassEffect === false ? 'off' : 'on');
     setAttrIfChanged(html, 'data-ag-cs-crab', cfg.mascot === 'crab' ? 'on' : 'off');
+    setAttrIfChanged(html, 'data-ag-cs-subcrabs', cfg.subagentMascots !== false ? 'on' : 'off');
     const perfBd = cfg.performanceBackdrop === 'page' || cfg.performanceBackdrop === 'off' ? cfg.performanceBackdrop : 'card';
     setAttrIfChanged(html, 'data-ag-cs-perf-backdrop', perfBd);
     if (perfBd !== 'page' || effortCore.normalizeEffortStyle(cfg.effortSliderStyle) !== 'liangwufeng') {
@@ -2760,7 +2761,9 @@
     if (crabState.stage.timer) clearTimeout(crabState.stage.timer);
     if (crabState.stage.animation) crabState.stage.animation.cancel();
     if (crabState.root && crabState.root.parentElement) crabState.root.parentElement.removeChild(crabState.root);
-    if (crabState.anchor) crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+    if (crabState.anchor && (!subCrabState.dock || subCrabState.anchor !== crabState.anchor)) {
+      crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+    }
     crabState.root = null;
     crabState.sprite = null;
     crabState.strip = null;
@@ -2768,10 +2771,475 @@
     crabState.stage = mascotCore.freshStage(Date.now());
   }
 
-  function syncCrab(activeCard, activeInfo) {
+  // ── Subagent Mini-Clawd Icons (1 mini pixel crab per running subagent) ──
+  let subCrabState = {
+    dock: null,
+    anchor: null,
+    cascadeId: '',
+    overflowEl: null,
+    items: new Map(), // subId -> { id, root, sprite, strip, dot, tip, tipName, tipStatus, anim, animKey, role, phase, exiting, exitTimer, exitOutcome, order }
+    pollTimer: null,
+  };
+
+  function findSubagentFiberRouter() {
+    const anchor =
+      document.querySelector('[data-testid="agent-input-box"]') ||
+      document.querySelector('[data-testid="conversation-view"]') ||
+      document.querySelector('[data-testid="sidebar-navigation-items"]');
+    if (anchor) {
+      const fKey = Object.keys(anchor).find((k) => k.startsWith('__reactFiber$'));
+      let node = fKey ? anchor[fKey] : null;
+      let steps = 0;
+      while (node && steps < 360) {
+        steps++;
+        const v = node.memoizedProps?.value;
+        if (v && typeof v === 'object' && typeof v.navigate === 'function' && v.routesByPath) {
+          return v;
+        }
+        node = node.return;
+      }
+    }
+    return null;
+  }
+
+  function jumpToSubagentConversation(targetId) {
+    const id = String(targetId || '').trim();
+    if (!id) return false;
+    const router = findSubagentFiberRouter();
+    if (router && typeof router.navigate === 'function') {
+      try {
+        router.navigate({
+          to: '/c/$cascadeId',
+          params: { cascadeId: id },
+          search: (prev) => prev,
+        });
+        return true;
+      } catch {}
+    }
+    const subNode = Array.from(document.querySelectorAll('[data-testid="subagent-node"][data-cascade-id]')).find(
+      (el) => el.getAttribute('data-cascade-id') === id
+    );
+    if (subNode && typeof subNode.click === 'function') {
+      try { subNode.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+      subNode.click();
+      return true;
+    }
+    const encId = encodeURIComponent(id);
+    const link =
+      Array.from(document.querySelectorAll('a[href*="/c/"]')).find((el) => {
+        const href = String(el.getAttribute('href') || '');
+        return href.includes(`/c/${id}`) || href.includes(`/c/${encId}`);
+      }) ||
+      Array.from(document.querySelectorAll('[role="tab"][data-cascade-id]')).find(
+        (el) => el.getAttribute('data-cascade-id') === id
+      );
+    if (link && typeof link.click === 'function') {
+      link.click();
+      return true;
+    }
+    try {
+      const nextUrl = `/c/${encId}${window.location.search || ''}`;
+      window.history.pushState({}, '', nextUrl);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return true;
+    } catch {}
+    return false;
+  }
+
+  function readAllSummariesSnapshot() {
+    const h = ensureHooks(true);
+    const st = h?.store?.getState?.() || {};
+    const rawPrimary = st.trajectorySummaries?.summaries || {};
+    const rawFallback = st.cascadeTrajectorySummaries || {};
+    return { ...rawFallback, ...rawPrimary };
+  }
+
+  function readRunningSubagentsForCascade(cascadeId, activeInfo) {
+    if (!cascadeId || typeof mascotCore.collectRunningSubagents !== 'function') return [];
+    const allSummaries = readAllSummariesSnapshot();
+    const trajCtx = cachedTrajCtx;
+    let agentStatesMap = null;
+    if (trajCtx && typeof trajCtx.getAgentStates === 'function') {
+      try {
+        agentStatesMap = trajCtx.getAgentStates();
+      } catch {}
+    }
+    const getLiveState = (subId) => {
+      try {
+        if (trajCtx && typeof trajCtx.peek === 'function') {
+          const p = trajCtx.peek(subId);
+          if (p && typeof p.getState === 'function') return p.getState();
+        }
+        if (agentStatesMap instanceof Map) {
+          const entry = agentStatesMap.get(subId);
+          if (entry?.provider && typeof entry.provider.getState === 'function') return entry.provider.getState();
+        } else if (agentStatesMap && typeof agentStatesMap === 'object') {
+          const entry = agentStatesMap[subId];
+          if (entry?.provider && typeof entry.provider.getState === 'function') return entry.provider.getState();
+        }
+      } catch {}
+      return null;
+    };
+    return mascotCore.collectRunningSubagents(allSummaries, cascadeId, {
+      getLiveState,
+      fallbackSubagents: Array.isArray(activeInfo?.subagents) ? activeInfo.subagents : [],
+    });
+  }
+
+  function formatSubCrabPhaseText(sub, zh) {
+    if (sub.exiting) {
+      return sub.exitOutcome === 'error'
+        ? zh ? '已停止 / 异常' : 'Stopped / Error'
+        : zh ? '已完成' : 'Completed';
+    }
+    if (sub.hasError) return zh ? '遇到异常' : 'Error';
+    if (sub.isWaiting || sub.phase === 'waiting') return zh ? '等待审批' : 'Awaiting approval';
+    if (sub.toolName) {
+      const cleanTool = String(sub.toolName).replace(/^mcp_[^_]+_/, '').replace(/_/g, ' ');
+      return zh ? `执行：${cleanTool}` : `Running: ${cleanTool}`;
+    }
+    if (sub.isThinking || sub.phase === 'thinking') return zh ? '思考中' : 'Thinking';
+    if (sub.isBuilding || sub.phase === 'building') return zh ? '执行任务中' : 'Working';
+    return zh ? '运行中' : 'Running';
+  }
+
+  function playSubCrabAnimation(entry, key, mode, index) {
+    if (entry.anim) {
+      try { entry.anim.cancel(); } catch {}
+      entry.anim = null;
+    }
+    const sheet = crabAssets.CRAB_SHEETS[key];
+    if (!sheet || !entry.strip) return;
+    if (motionReduced()) {
+      entry.strip.style.transform = mascotCore.frameOffset(sheet, sheet.still, crabAssets.CRAB_GUTTER);
+      return;
+    }
+    entry.strip.style.transform = '';
+    const keyframes = [];
+    const duration = sheet.frames * crabAssets.CRAB_FRAME_MS;
+    for (let f = 0; f < sheet.frames; f++) {
+      keyframes.push({
+        offset: f / sheet.frames,
+        transform: mascotCore.frameOffset(sheet, f, crabAssets.CRAB_GUTTER),
+        easing: 'steps(1)',
+      });
+    }
+    keyframes.push({
+      offset: 1,
+      transform: mascotCore.frameOffset(sheet, mode === 'loop' ? 0 : sheet.frames - 1, crabAssets.CRAB_GUTTER),
+    });
+    const opts = {
+      duration,
+      iterations: mode === 'loop' ? Infinity : 1,
+      fill: 'forwards',
+    };
+    if (mode === 'loop' && duration > 0 && index > 0) {
+      opts.delay = -((index * 210) % duration);
+    }
+    try {
+      entry.anim = entry.strip.animate(keyframes, opts);
+    } catch {}
+  }
+
+  function applySubCrabSheet(entry, key, mode, index) {
+    const sheet = crabAssets.CRAB_SHEETS[key] || crabAssets.CRAB_SHEETS.typing;
+    const urls = crabAssets.CRAB_SHEET_URLS[key] || crabAssets.CRAB_SHEET_URLS.typing;
+    if (!sheet || !urls || !entry.root) return;
+    const effectiveKey = crabAssets.CRAB_SHEETS[key] ? key : 'typing';
+    if (entry.animKey === effectiveKey && entry.animMode === mode) return;
+    entry.animKey = effectiveKey;
+    entry.animMode = mode;
+    const [cw, ch] = mascotCore.cellSize(sheet, crabAssets.CRAB_GUTTER);
+    const st = entry.root.style;
+    st.setProperty('--ag-cs-mascot-sheet', `url("${urls.body}")`);
+    st.setProperty('--ag-cs-crab-ink', `url("${urls.ink}")`);
+    st.setProperty('--ag-cs-mascot-w', String(sheet.box[2]));
+    st.setProperty('--ag-cs-mascot-h', String(sheet.box[3]));
+    st.setProperty('--ag-cs-mascot-cell-w', String(cw));
+    st.setProperty('--ag-cs-mascot-columns', '8');
+    st.setProperty('--ag-cs-mascot-strip-h', String(ch * Math.ceil(sheet.frames / 8)));
+    entry.root.setAttribute('data-animation', effectiveKey);
+    playSubCrabAnimation(entry, effectiveKey, mode, index);
+    if (!entry.root.hasAttribute('data-ready')) entry.root.setAttribute('data-ready', '');
+  }
+
+  function buildSubCrabNode(sub) {
+    const root = document.createElement('button');
+    root.type = 'button';
+    root.className = 'ag-cs-subcrab';
+    root.setAttribute('data-subagent-id', sub.id);
+    root.setAttribute('data-ag-no-i18n', '');
+
+    const sprite = document.createElement('span');
+    sprite.className = 'ag-cs-subcrab-sprite';
+    const strip = document.createElement('span');
+    strip.className = 'ag-cs-subcrab-strip';
+    sprite.appendChild(strip);
+    root.appendChild(sprite);
+
+    const dot = document.createElement('span');
+    dot.className = 'ag-cs-subcrab-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    root.appendChild(dot);
+
+    const tip = document.createElement('span');
+    tip.className = 'ag-cs-subcrab-tip';
+    tip.setAttribute('aria-hidden', 'true');
+    const tipName = document.createElement('span');
+    tipName.className = 'ag-cs-subcrab-tip-name';
+    const tipStatus = document.createElement('span');
+    tipStatus.className = 'ag-cs-subcrab-tip-status';
+    tip.appendChild(tipName);
+    tip.appendChild(tipStatus);
+    root.appendChild(tip);
+
+    root.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    root.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      jumpToSubagentConversation(sub.id);
+    });
+
+    return {
+      id: sub.id,
+      root,
+      sprite,
+      strip,
+      dot,
+      tip,
+      tipName,
+      tipStatus,
+      anim: null,
+      animKey: '',
+      animMode: '',
+      role: sub.role || '',
+      phase: sub.phase || 'running',
+      exiting: false,
+      exitTimer: null,
+      exitOutcome: 'done',
+      order: 0,
+    };
+  }
+
+  function destroySubCrabEntry(entry) {
+    if (!entry) return;
+    if (entry.exitTimer) {
+      clearTimeout(entry.exitTimer);
+      entry.exitTimer = null;
+    }
+    if (entry.anim) {
+      try { entry.anim.cancel(); } catch {}
+      entry.anim = null;
+    }
+    if (entry.root && entry.root.parentElement) {
+      entry.root.parentElement.removeChild(entry.root);
+    }
+  }
+
+  function stopSubCrabPoller() {
+    if (subCrabState.pollTimer) {
+      clearInterval(subCrabState.pollTimer);
+      subCrabState.pollTimer = null;
+    }
+  }
+
+  function ensureSubCrabPoller() {
+    if (subCrabState.pollTimer || destroyed) return;
+    subCrabState.pollTimer = setInterval(() => {
+      if (destroyed) {
+        stopSubCrabPoller();
+        return;
+      }
+      if (!subCrabState.anchor || !subCrabState.anchor.isConnected || !subCrabState.cascadeId) {
+        unmountSubCrabs();
+        return;
+      }
+      const cached = activeTrajCache.get(subCrabState.cascadeId)?.data || null;
+      syncSubagentCrabs(subCrabState.anchor, subCrabState.cascadeId, cached);
+    }, 1200);
+  }
+
+  function unmountSubCrabs() {
+    stopSubCrabPoller();
+    for (const entry of subCrabState.items.values()) {
+      destroySubCrabEntry(entry);
+    }
+    subCrabState.items.clear();
+    if (subCrabState.dock && subCrabState.dock.parentElement) {
+      subCrabState.dock.parentElement.removeChild(subCrabState.dock);
+    }
+    if (subCrabState.anchor && (!crabState.root || crabState.anchor !== subCrabState.anchor)) {
+      subCrabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+    }
+    subCrabState.dock = null;
+    subCrabState.anchor = null;
+    subCrabState.overflowEl = null;
+    subCrabState.cascadeId = '';
+  }
+
+  function syncSubagentCrabs(activeCard, cascadeId, activeInfo) {
+    if (destroyed || cfg.subagentMascots === false || !activeCard || !cascadeId) {
+      unmountSubCrabs();
+      return [];
+    }
+
+    if (subCrabState.cascadeId && subCrabState.cascadeId !== cascadeId) {
+      for (const entry of subCrabState.items.values()) {
+        destroySubCrabEntry(entry);
+      }
+      subCrabState.items.clear();
+    }
+    subCrabState.cascadeId = cascadeId;
+
+    const runningSubs = readRunningSubagentsForCascade(cascadeId, activeInfo);
+    const activeIds = new Set(runningSubs.map((s) => s.id));
+    const zh = isZh();
+    const summaries = readAllSummariesSnapshot();
+
+    // 1. Mark vanished subagents as gracefully exiting (brief happy/error celebration)
+    for (const [id, entry] of subCrabState.items.entries()) {
+      if (activeIds.has(id) || entry.exiting) continue;
+      const rawEnd = summaries[id];
+      const sEnd = rawEnd?.summary || rawEnd || {};
+      const endedErr = Boolean(sEnd.killed || sEnd.hasError || sEnd.status === 3);
+      entry.exiting = true;
+      entry.exitOutcome = endedErr ? 'error' : 'done';
+      entry.root.classList.add('is-exiting');
+      entry.root.setAttribute('data-sub-state', endedErr ? 'error' : 'done');
+      const animKey = mascotCore.subagentAnimation(
+        { exiting: true, exitOutcome: entry.exitOutcome },
+        entry.order
+      );
+      applySubCrabSheet(entry, animKey, 'once', entry.order);
+      const statusTxt = formatSubCrabPhaseText({ exiting: true, exitOutcome: entry.exitOutcome }, zh);
+      if (entry.tipStatus.textContent !== statusTxt) entry.tipStatus.textContent = statusTxt;
+      entry.root.setAttribute('aria-label', `${entry.role} · ${statusTxt}`);
+      entry.exitTimer = setTimeout(() => {
+        entry.exitTimer = null;
+        if (subCrabState.items.get(id) === entry) {
+          subCrabState.items.delete(id);
+          destroySubCrabEntry(entry);
+          if (subCrabState.items.size === 0) {
+            unmountSubCrabs();
+            scheduleSync();
+          } else {
+            updateSubCrabDockLayout();
+          }
+        }
+      }, 1800);
+    }
+
+    // 2. Add or update running subagent mini-Clawds
+    runningSubs.forEach((sub, idx) => {
+      let entry = subCrabState.items.get(sub.id);
+      if (!entry) {
+        entry = buildSubCrabNode(sub);
+        subCrabState.items.set(sub.id, entry);
+      } else if (entry.exiting) {
+        if (entry.exitTimer) {
+          clearTimeout(entry.exitTimer);
+          entry.exitTimer = null;
+        }
+        entry.exiting = false;
+        entry.root.classList.remove('is-exiting');
+      }
+      entry.order = idx;
+      entry.role = sub.role;
+      entry.phase = sub.phase;
+      const stateTag = sub.hasError ? 'error' : sub.isWaiting ? 'waiting' : 'running';
+      if (entry.root.getAttribute('data-sub-state') !== stateTag) {
+        entry.root.setAttribute('data-sub-state', stateTag);
+      }
+      const animKey = mascotCore.subagentAnimation(sub, idx);
+      applySubCrabSheet(entry, animKey, 'loop', idx);
+
+      const nameTxt = sub.role || (zh ? '子智能体' : 'Subagent');
+      const statusTxt = formatSubCrabPhaseText(sub, zh);
+      const clickHint = zh ? '点击查看' : 'Click to inspect';
+      if (entry.tipName.textContent !== nameTxt) entry.tipName.textContent = nameTxt;
+      const fullStatus = `${statusTxt} · ${clickHint}`;
+      if (entry.tipStatus.textContent !== fullStatus) entry.tipStatus.textContent = fullStatus;
+      const aria = `${nameTxt} (${statusTxt})`;
+      if (entry.root.getAttribute('aria-label') !== aria) entry.root.setAttribute('aria-label', aria);
+    });
+
+    if (subCrabState.items.size === 0) {
+      unmountSubCrabs();
+      return runningSubs;
+    }
+
+    if (!subCrabState.dock) {
+      const dock = document.createElement('div');
+      dock.className = 'ag-cs-subcrab-dock';
+      dock.setAttribute('data-ag-no-i18n', '');
+      dock.setAttribute('role', 'group');
+      dock.setAttribute('aria-label', zh ? '运行中的子智能体' : 'Running subagents');
+      subCrabState.dock = dock;
+    }
+
+    if (subCrabState.dock.parentElement !== activeCard) {
+      if (subCrabState.anchor && (!crabState.root || crabState.anchor !== subCrabState.anchor)) {
+        subCrabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+      }
+      activeCard.setAttribute('data-ag-cs-crab-anchor', 'composer');
+      activeCard.appendChild(subCrabState.dock);
+      subCrabState.anchor = activeCard;
+    }
+    subCrabState.dock.setAttribute('data-ag-cs-has-main', cfg.mascot === 'crab' ? '1' : '0');
+
+    updateSubCrabDockLayout();
+    ensureSubCrabPoller();
+    return runningSubs;
+  }
+
+  function updateSubCrabDockLayout() {
+    const dock = subCrabState.dock;
+    const anchor = subCrabState.anchor;
+    if (!dock) return;
+
+    const ordered = Array.from(subCrabState.items.values()).sort((a, b) => {
+      if (a.exiting !== b.exiting) return a.exiting ? 1 : -1;
+      return a.order - b.order;
+    });
+
+    const cardWidth = anchor && anchor.clientWidth > 0 ? anchor.clientWidth : 560;
+    const reservedRight = cfg.mascot === 'crab' ? 104 : 24;
+    const availWidth = Math.max(80, cardWidth - reservedRight - 24);
+    const maxVisible = Math.max(1, Math.min(10, Math.floor(availWidth / 38)));
+
+    const hiddenNames = [];
+    ordered.forEach((entry, idx) => {
+      if (entry.root.parentElement !== dock) {
+        dock.appendChild(entry.root);
+      }
+      const hidden = idx >= maxVisible;
+      entry.root.classList.toggle('is-overflow-hidden', hidden);
+      if (hidden) hiddenNames.push(entry.role || entry.id.slice(0, 8));
+    });
+
+    if (hiddenNames.length > 0) {
+      if (!subCrabState.overflowEl) {
+        const badge = document.createElement('span');
+        badge.className = 'ag-cs-subcrab-overflow';
+        badge.setAttribute('data-ag-no-i18n', '');
+        subCrabState.overflowEl = badge;
+      }
+      const text = `+${hiddenNames.length}`;
+      if (subCrabState.overflowEl.textContent !== text) subCrabState.overflowEl.textContent = text;
+      subCrabState.overflowEl.title = hiddenNames.join(', ');
+      if (subCrabState.overflowEl.parentElement !== dock) {
+        dock.appendChild(subCrabState.overflowEl);
+      }
+    } else if (subCrabState.overflowEl && subCrabState.overflowEl.parentElement) {
+      subCrabState.overflowEl.parentElement.removeChild(subCrabState.overflowEl);
+    }
+  }
+
+  function syncCrab(activeCard, activeInfo, cascadeId = '') {
+    const runningSubs = syncSubagentCrabs(activeCard, cascadeId, activeInfo);
     if (cfg.mascot !== 'crab' || !activeCard) {
       unmountCrab();
-      return;
+      return runningSubs;
     }
     let needsStep = false;
     if (!crabState.root) {
@@ -2782,25 +3250,33 @@
       needsStep = true;
     }
     if (crabState.root.parentElement !== activeCard) {
-      if (crabState.anchor) crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+      if (crabState.anchor && (!subCrabState.dock || subCrabState.anchor !== crabState.anchor)) {
+        crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
+      }
       activeCard.setAttribute('data-ag-cs-crab-anchor', 'composer');
       activeCard.appendChild(crabState.root);
       crabState.anchor = activeCard;
       needsStep = true;
     }
     const now = Date.now();
-    const isRunning = Boolean(activeInfo?.isRunning);
+    const isRunning = Boolean(activeInfo?.isRunning || runningSubs.length > 0);
     if (crabState.wasRunning && !isRunning) {
       mascotCore.takeMoment(crabState.stage, activeInfo?.hasError ? 'error' : 'attention', now);
       needsStep = true;
     }
     crabState.wasRunning = isRunning;
-    const nextLevel = mascotCore.levelFromActiveInfo(activeInfo);
+    const effectiveInfo = activeInfo
+      ? { ...activeInfo, hasRunningSubagents: Boolean(activeInfo.hasRunningSubagents || runningSubs.length > 0) }
+      : runningSubs.length > 0
+      ? { hasRunningSubagents: true }
+      : null;
+    const nextLevel = mascotCore.levelFromActiveInfo(effectiveInfo);
     if (!crabState.stage.level || crabState.stage.level.state !== nextLevel.state) {
       crabState.stage.level = nextLevel;
       needsStep = true;
     }
     if (needsStep || !crabState.stage.current) stepCrab();
+    return runningSubs;
   }
 
   // ── Per-Turn Token Badges (.ag-cs-turn-bar) & Surround HUD Bars ────────
@@ -4855,12 +5331,24 @@
     if (!primaryCard && cards.length > 0) primaryCard = cards[0];
 
     let activeInfoForCrab = null;
+    let primaryCascadeId = '';
+    let primaryInputBox = null;
 
     for (const card of cards) {
       const inputBox = card.closest('[data-testid="agent-input-box"]');
+      const isHomeCardEarly = Boolean(card.closest('.agy-home') && !card.closest('[data-testid="conversation-view"]'));
+      const cardCascadeId = isHomeCardEarly ? '' : resolveCascadeId(inputBox);
+      if (card === primaryCard) {
+        primaryCascadeId = cardCascadeId;
+        primaryInputBox = inputBox;
+      }
 
       // 0. Fix Queued-Message, Takeover Q&A Card, Side-Question, and Running-Tasks overlap with Clawd Mascot
-      syncCrabClearance(card, inputBox, cfg.mascot === 'crab' && card === primaryCard);
+      syncCrabClearance(
+        card,
+        inputBox,
+        (cfg.mascot === 'crab' || (cfg.subagentMascots !== false && subCrabState.items.size > 0)) && card === primaryCard
+      );
 
       // 1. Studio placeholder override via attribute + ::before
       const p = card.querySelector('div.relative.w-full p.pointer-events-none');
@@ -4931,7 +5419,12 @@
             updateFooterWidgets(card, footer, fresh);
             syncSurroundHud(card, footer, fresh);
             if (card === primaryCard) {
-              syncCrab(primaryCard, fresh);
+              syncCrab(primaryCard, fresh, cascadeId);
+              syncCrabClearance(
+                primaryCard,
+                inputBox,
+                cfg.mascot === 'crab' || (cfg.subagentMascots !== false && subCrabState.items.size > 0)
+              );
               syncTurnBadges(fresh);
             }
             if (
@@ -4972,7 +5465,14 @@
       if (card === primaryCard) syncTurnBadges(cached);
     }
 
-    syncCrab(primaryCard, activeInfoForCrab);
+    syncCrab(primaryCard, activeInfoForCrab, primaryCascadeId);
+    if (primaryCard && primaryInputBox) {
+      syncCrabClearance(
+        primaryCard,
+        primaryInputBox,
+        cfg.mascot === 'crab' || (cfg.subagentMascots !== false && subCrabState.items.size > 0)
+      );
+    }
     syncSmoothCaret(false);
   }
 
@@ -5395,6 +5895,15 @@
           ['off', ui.offLabel || 'Off'],
         ],
       },
+      subagentMascots: {
+        key: 'subagentMascots',
+        title: ui.setSubagentMascotsTitle || (isZh() ? '子智能体小 Claude 图标' : 'Subagent Mini Claude Icons'),
+        desc: ui.setSubagentMascotsDesc || (isZh() ? '每个运行中的子智能体对应一只小 Clawd 动态图标。' : 'Show an animated mini Clawd icon for each running subagent.'),
+        opts: [
+          [true, ui.onLabel || 'On'],
+          [false, ui.offLabel || 'Off'],
+        ],
+      },
       homeRipple: {
         key: 'homeRipple',
         title: ui.setRippleTitle || 'Home Matrix Ripple',
@@ -5655,7 +6164,7 @@
       {
         id: 'interaction',
         title: ui.grpInteraction || 'Slider, Caret & Mascot',
-        keys: ['effortSliderStyle', 'effortAccent', 'performanceBackdrop', 'smoothCaret', 'mascot', 'homeRipple', 'rewindPanel', 'undoConfirmMode'],
+        keys: ['effortSliderStyle', 'effortAccent', 'performanceBackdrop', 'smoothCaret', 'mascot', 'subagentMascots', 'homeRipple', 'rewindPanel', 'undoConfirmMode'],
       },
       {
         id: 'telemetry',
@@ -7044,6 +7553,8 @@
         hasPanel: Boolean(panelEl && panelEl.isConnected),
         hasRipple: Boolean(rippleMount && rippleMount.canvas.isConnected),
         hasCrab: Boolean(crabState.root && crabState.root.isConnected),
+        hasSubCrabs: Boolean(subCrabState.dock && subCrabState.dock.isConnected),
+        runningSubagentCount: subCrabState.items.size,
         hasSmoothCaret: Boolean(document.querySelector('.ag-cs-smooth-caret')),
         hasEffortPopover: Boolean(openEffortPop && openEffortPop.isConnected),
         hasContextPopover: Boolean(openPopover && openPopover.isConnected),
@@ -7059,6 +7570,7 @@
         unmountRipple,
         unmountPanelSeat,
         unmountCrab,
+        unmountSubCrabs,
         restoreGreetings,
         () => themeEngine && typeof themeEngine.removeThemeStyle === 'function' && themeEngine.removeThemeStyle(document),
         () => forEachFeature('destroy'),
@@ -7096,6 +7608,7 @@
           'data-ag-cs-glass',
           'data-ag-cs-wp',
           'data-ag-cs-crab',
+          'data-ag-cs-subcrabs',
           'data-ag-cs-home',
           'data-ag-cs-composer',
           'data-ag-cs-logo-ink',

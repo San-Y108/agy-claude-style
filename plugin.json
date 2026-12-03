@@ -1,10 +1,10 @@
 {
   "name": "agy-claude-style",
   "displayName": "AGY Claude Style",
-  "version": "4.1.0",
-  "description": "Claude Code studio theme, customizable color tokens, dynamic local video/image wallpapers, Rewind timeline bar, dual-ring quota/context meter, 5-language Swarm localization, and native Aux Pane control panel for Google Antigravity.",
+  "version": "4.2.0",
+  "description": "Claude Code studio theme, customizable color tokens, dynamic local video/image wallpapers, Rewind timeline bar, dual-ring quota/context meter, per-subagent animated mini-Clawd icons, 5-language Swarm localization, and native Aux Pane control panel for Google Antigravity.",
   "logo": "assets/logo.svg",
-  "repository": "https://github.com/0DNANCY/agy-claude-style",
+  "repository": "https://github.com/San-Y108/agy-claude-style",
   "suggestedPrompts": [
     "打开 AGY Claude Style 控制面板并查看当前配置状态"
   ]

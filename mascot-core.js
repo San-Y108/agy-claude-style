@@ -54,7 +54,229 @@
     if (info.hasError) return { state: 'error', animation: 'error', priority: 8 };
     if (info.isThinking) return { state: 'thinking', animation: 'thinking', priority: 6 };
     if (info.isRunning) return { state: 'typing', animation: 'typing', priority: 5 };
+    if (info.hasRunningSubagents) return { state: 'conducting', animation: 'conducting', priority: 4 };
     return { state: 'idle', animation: 'idle', priority: 1 };
+  }
+
+  function tsToMsSafe(ts) {
+    if (!ts) return 0;
+    if (typeof ts === 'number' && Number.isFinite(ts)) return ts > 1e12 ? ts : ts * 1000;
+    if (typeof ts === 'string') {
+      const p = Date.parse(ts);
+      return Number.isFinite(p) ? p : 0;
+    }
+    if (typeof ts === 'object' && ts.seconds != null) {
+      const sec = Number(ts.seconds);
+      const nanos = Number(ts.nanos || 0);
+      if (Number.isFinite(sec)) return sec * 1000 + Math.floor(nanos / 1e6);
+    }
+    return 0;
+  }
+
+  function classifySubagentPhaseFromLiveState(liveState) {
+    if (!liveState || typeof liveState !== 'object') return null;
+    const steps = Array.isArray(liveState.trajectorySlice?.stepsInSlice)
+      ? liveState.trajectorySlice.stepsInSlice
+      : [];
+    const lastStep = steps.length > 0 ? steps[steps.length - 1] : null;
+    const lastCase = String(lastStep?.step?.case || '').toLowerCase();
+    const lastStatus = Number(lastStep?.status || 0);
+    const lastVal = lastStep?.step?.value || {};
+    const toolName = String(lastStep?.metadata?.toolCall?.name || '').trim();
+    const statusNum = Number(liveState.status || 0);
+    const liveRunning = statusNum === 2 || statusNum === 4 || liveState.fullyIdle === false;
+
+    let phase = liveRunning ? 'running' : 'idle';
+    let isThinking = false;
+    let isBuilding = false;
+    let hasError = false;
+    let isWaiting = statusNum === 9;
+
+    if (lastCase === 'errormessage' || lastStatus === 4 || lastStatus === 6) {
+      hasError = true;
+      phase = 'error';
+    } else if (lastStep?.waitingForUser || lastVal?.waitingForUser) {
+      isWaiting = true;
+      phase = 'waiting';
+    } else if (
+      lastCase === 'plannerresponse' &&
+      typeof lastVal.thinking === 'string' &&
+      lastVal.thinking.length > 0 &&
+      !lastVal.response
+    ) {
+      isThinking = true;
+      phase = 'thinking';
+    } else if (
+      lastCase &&
+      lastCase !== 'plannerresponse' &&
+      lastCase !== 'userinput' &&
+      lastCase !== 'systemmessage' &&
+      lastCase !== 'checkpoint' &&
+      (lastStatus === 1 || lastStatus === 2 || liveRunning)
+    ) {
+      isBuilding = true;
+      phase = 'building';
+    } else if (liveRunning) {
+      phase = 'typing';
+    }
+
+    return {
+      liveRunning,
+      phase,
+      isThinking,
+      isBuilding,
+      isWaiting,
+      hasError,
+      toolName,
+      stepCount: Math.max(Number(liveState.trajectorySlice?.totalStepsLength || 0), steps.length),
+    };
+  }
+
+  function collectRunningSubagents(allSummaries, parentCascadeId, opts = {}) {
+    const cid = String(parentCascadeId || '').trim();
+    if (!cid) return [];
+    const liveLookup = typeof opts.getLiveState === 'function' ? opts.getLiveState : null;
+    const fallbackList = Array.isArray(opts.fallbackSubagents) ? opts.fallbackSubagents : [];
+    const byId = new Map();
+    const seenSummaryIds = new Set();
+
+    if (allSummaries && typeof allSummaries === 'object' && !Array.isArray(allSummaries)) {
+      for (const [subId, rawEntry] of Object.entries(allSummaries)) {
+        if (!rawEntry || !subId || subId === cid) continue;
+        const s = rawEntry?.summary && typeof rawEntry.summary === 'object' ? rawEntry.summary : rawEntry;
+        const meta = s.trajectoryMetadata && typeof s.trajectoryMetadata === 'object' ? s.trajectoryMetadata : {};
+        const parentId = String(meta.parentConversationId || s.parentConversationId || '');
+        const rootId = String(meta.rootConversationId || '');
+        if (parentId !== cid && rootId !== cid) continue;
+        seenSummaryIds.add(subId);
+
+        const isKilled = Boolean(s.killed);
+        const rawStatus =
+          s.status !== undefined && s.status !== null && s.status !== ''
+            ? s.status
+            : s.runStatus ?? s.cascadeStatus ?? s.executionStatus ?? s.state ?? '';
+        const numStatus =
+          typeof rawStatus === 'number'
+            ? rawStatus
+            : /^\d+$/.test(String(rawStatus))
+            ? Number(rawStatus)
+            : NaN;
+        const rawUpper = String(rawStatus).toUpperCase();
+
+        let liveState = null;
+        if (liveLookup) {
+          try {
+            liveState = liveLookup(subId);
+          } catch {}
+        }
+        const liveInfo = classifySubagentPhaseFromLiveState(liveState);
+
+        const isWaiting = Boolean(
+          !isKilled &&
+            (s.waitingForUser === true ||
+              s.needsApproval === true ||
+              numStatus === 9 ||
+              /\b(?:WAITING_FOR_USER|AWAITING|APPROVAL|PERMISSION|PENDING_CONFIRMATION|NEEDS_INPUT)\b/.test(rawUpper) ||
+              liveInfo?.isWaiting)
+        );
+        const isRunning = Boolean(
+          !isKilled &&
+            (numStatus === 2 ||
+              numStatus === 4 ||
+              isWaiting ||
+              s.isRunning === true ||
+              s.running === true ||
+              s.notFullyIdle === true ||
+              s.hasActivity === true ||
+              s.hasRunningSubagents === true ||
+              /\b(?:RUNNING|GENERATING|IN_PROGRESS|ACTIVE|EXECUTING|STREAMING|WORKING)\b/.test(rawUpper) ||
+              liveInfo?.liveRunning)
+        );
+        if (!isRunning) continue;
+
+        const role = String(
+          meta.subagentSpec?.role ||
+            meta.subagentSpec?.typeName ||
+            s.subagentRole ||
+            s.summary ||
+            ''
+        ).trim();
+        const createdMs = tsToMsSafe(meta.createdAt || s.createdTime);
+        const stepCount = Math.max(Number(s.stepCount) || 0, Number(liveInfo?.stepCount) || 0);
+
+        byId.set(subId, {
+          id: subId,
+          shortId: subId.slice(0, 8),
+          role: role || `Subagent ${subId.slice(0, 6)}`,
+          summary: String(s.summary || '').trim(),
+          status: numStatus || (isWaiting ? 9 : 2),
+          isRunning: true,
+          isWaiting,
+          isThinking: Boolean(liveInfo?.isThinking),
+          isBuilding: Boolean(liveInfo?.isBuilding),
+          hasError: Boolean(liveInfo?.hasError),
+          phase: isWaiting ? 'waiting' : liveInfo?.phase || 'running',
+          toolName: liveInfo?.toolName || '',
+          stepCount,
+          createdMs,
+        });
+      }
+    }
+
+    for (const fb of fallbackList) {
+      if (!fb || !fb.id || !fb.isRunning) continue;
+      const fbId = String(fb.id).trim();
+      if (!fbId || fbId === cid) continue;
+      if (byId.has(fbId)) {
+        const cur = byId.get(fbId);
+        if (!cur.summary && fb.summary) cur.summary = String(fb.summary);
+        const fbSteps = Number(fb.steps);
+        if (!cur.stepCount && Number.isFinite(fbSteps)) cur.stepCount = fbSteps;
+        const fbCreated = Number(fb.createdAtSec);
+        if (!cur.createdMs && Number.isFinite(fbCreated) && fbCreated > 0) cur.createdMs = fbCreated * 1000;
+        continue;
+      }
+      if (seenSummaryIds.has(fbId)) continue;
+      const role = String(fb.role || fb.summary || '').trim();
+      const fbSteps = Number(fb.steps);
+      const fbCreated = Number(fb.createdAtSec);
+      byId.set(fbId, {
+        id: fbId,
+        shortId: String(fb.shortId || fbId.slice(0, 8)),
+        role: role || `Subagent ${fbId.slice(0, 6)}`,
+        summary: String(fb.summary || '').trim(),
+        status: Number(fb.status) || 2,
+        isRunning: true,
+        isWaiting: false,
+        isThinking: false,
+        isBuilding: false,
+        hasError: false,
+        phase: 'running',
+        toolName: '',
+        stepCount: Number.isFinite(fbSteps) ? fbSteps : 0,
+        createdMs: Number.isFinite(fbCreated) && fbCreated > 0 ? fbCreated * 1000 : 0,
+      });
+    }
+
+    return Array.from(byId.values()).sort((a, b) => {
+      const ca = a.createdMs || 0;
+      const cb = b.createdMs || 0;
+      if (ca !== cb) return ca - cb;
+      return a.id.localeCompare(b.id);
+    });
+  }
+
+  function subagentAnimation(sub, index = 0) {
+    if (!sub) return 'typing';
+    if (sub.exiting) return sub.exitOutcome === 'error' ? 'error' : 'happy';
+    if (sub.hasError) return 'error';
+    if (sub.isWaiting || sub.phase === 'waiting') return 'notification';
+    if (sub.isThinking || sub.phase === 'thinking') return 'thinking';
+    if (sub.isBuilding || sub.phase === 'building') return 'building';
+    if (sub.phase === 'typing') return 'typing';
+    // When detailed live step phase is unavailable, alternate gently so parallel mini-Clawds feel alive
+    const cycle = ['typing', 'building', 'thinking'];
+    return cycle[Math.abs(Number(index) || 0) % cycle.length];
   }
 
   function decideStage(stage, now, level, around) {
@@ -148,6 +370,9 @@
     freshStage,
     takeMoment,
     levelFromActiveInfo,
+    classifySubagentPhaseFromLiveState,
+    collectRunningSubagents,
+    subagentAnimation,
     decideStage,
     finishStage,
     switchSettles,

@@ -57,4 +57,90 @@ test('levelFromActiveInfo maps Antigravity trajectory states accurately', () => 
   assert.equal(mascotCore.levelFromActiveInfo({ isRunning: true, isThinking: true }).animation, 'thinking');
   assert.equal(mascotCore.levelFromActiveInfo({ isRunning: true, isThinking: false }).animation, 'typing');
   assert.equal(mascotCore.levelFromActiveInfo({ hasError: true, isRunning: true }).animation, 'error');
+  assert.equal(mascotCore.levelFromActiveInfo({ hasRunningSubagents: true }).animation, 'conducting');
+  assert.equal(mascotCore.levelFromActiveInfo({ isRunning: true, hasRunningSubagents: true }).animation, 'typing');
+});
+
+test('collectRunningSubagents discovers active child/nested subagents and filters terminal states', () => {
+  const parentId = 'conv-parent';
+  const summaries = {
+    [parentId]: { status: 1, hasRunningSubagents: true },
+    'sub-2': {
+      status: 2,
+      summary: 'Run checks',
+      createdTime: { seconds: 200 },
+      trajectoryMetadata: { parentConversationId: parentId, subagentSpec: { role: 'Test Runner' } },
+    },
+    'sub-1': {
+      status: 2,
+      summary: 'Inspect code',
+      createdTime: { seconds: 100 },
+      trajectoryMetadata: { parentConversationId: parentId, subagentSpec: { role: 'Researcher' } },
+    },
+    'sub-nested': {
+      status: 4,
+      createdTime: { seconds: 300 },
+      trajectoryMetadata: { parentConversationId: 'sub-1', rootConversationId: parentId, subagentSpec: { role: 'Nested Worker' } },
+    },
+    'sub-wait': {
+      status: 9,
+      waitingForUser: true,
+      createdTime: { seconds: 400 },
+      trajectoryMetadata: { parentConversationId: parentId, subagentSpec: { role: 'Browser Agent' } },
+    },
+    'sub-inactive': {
+      status: 'INACTIVE',
+      trajectoryMetadata: { parentConversationId: parentId },
+    },
+    'sub-not-running': {
+      status: 'NOT_RUNNING',
+      trajectoryMetadata: { parentConversationId: parentId },
+    },
+    'sub-done': {
+      status: 1,
+      trajectoryMetadata: { parentConversationId: parentId },
+    },
+    'sub-killed': {
+      status: 2,
+      killed: true,
+      trajectoryMetadata: { parentConversationId: parentId },
+    },
+    'other-sub': {
+      status: 2,
+      trajectoryMetadata: { parentConversationId: 'other-parent' },
+    },
+  };
+
+  const liveMap = {
+    'sub-1': {
+      status: 2,
+      trajectorySlice: { stepsInSlice: [{ step: { case: 'plannerResponse', value: { thinking: 'analyzing' } }, status: 2 }] },
+    },
+    'sub-2': {
+      status: 2,
+      trajectorySlice: { stepsInSlice: [{ step: { case: 'runCommand', value: {} }, status: 2, metadata: { toolCall: { name: 'run_command' } } }] },
+    },
+  };
+
+  const running = mascotCore.collectRunningSubagents(summaries, parentId, {
+    getLiveState: (id) => {
+      if (id === 'sub-nested') throw new Error('provider unavailable');
+      return liveMap[id] || null;
+    },
+    fallbackSubagents: [
+      { id: 'sub-killed', isRunning: true },
+      { id: 'sub-done', isRunning: true },
+      { id: 'sub-fb', isRunning: true, role: 'Fallback Worker', createdAtSec: 500 },
+    ],
+  });
+
+  assert.deepEqual(running.map((s) => s.id), ['sub-1', 'sub-2', 'sub-nested', 'sub-wait', 'sub-fb']);
+  assert.equal(running[0].role, 'Researcher');
+  assert.equal(mascotCore.subagentAnimation(running[0], 0), 'thinking');
+  assert.equal(running[1].toolName, 'run_command');
+  assert.equal(mascotCore.subagentAnimation(running[1], 1), 'building');
+  assert.equal(mascotCore.subagentAnimation(running[3], 3), 'notification');
+  assert.equal(mascotCore.subagentAnimation({ exiting: true, exitOutcome: 'done' }, 0), 'happy');
+  assert.equal(mascotCore.subagentAnimation({ exiting: true, exitOutcome: 'error' }, 0), 'error');
+  assert.deepEqual(mascotCore.collectRunningSubagents([], parentId), []);
 });

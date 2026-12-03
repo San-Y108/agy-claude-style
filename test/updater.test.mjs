@@ -86,13 +86,13 @@ test('checkForUpdates handles GitHub API, 403 rate-limit 302 redirect fallback, 
           async json() {
             return {
               tag_name: 'v4.2.0',
-              html_url: 'https://github.com/0DNANCY/agy-claude-style/releases/tag/v4.2.0',
+              html_url: 'https://github.com/San-Y108/agy-claude-style/releases/tag/v4.2.0',
               body: 'Added auto update check',
               published_at: '2026-11-28T10:00:00Z',
               assets: [
                 {
                   name: 'agy-claude-style-v4.2.0.zip',
-                  browser_download_url: 'https://github.com/0DNANCY/agy-claude-style/releases/download/v4.2.0/agy-claude-style-v4.2.0.zip',
+                  browser_download_url: 'https://github.com/San-Y108/agy-claude-style/releases/download/v4.2.0/agy-claude-style-v4.2.0.zip',
                 },
               ],
             };
@@ -133,7 +133,7 @@ test('checkForUpdates handles GitHub API, 403 rate-limit 302 redirect fallback, 
             ok: false,
             status: 302,
             headers: {
-              get: (k) => (k.toLowerCase() === 'location' ? 'https://github.com/0DNANCY/agy-claude-style/releases/tag/v4.3.1' : null),
+              get: (k) => (k.toLowerCase() === 'location' ? 'https://github.com/San-Y108/agy-claude-style/releases/tag/v4.3.1' : null),
             },
           };
         }
@@ -145,7 +145,7 @@ test('checkForUpdates handles GitHub API, 403 rate-limit 302 redirect fallback, 
     assert.equal(resFallback.latestVersion, '4.3.1');
     assert.equal(
       resFallback.downloadUrl,
-      'https://github.com/0DNANCY/agy-claude-style/releases/download/v4.3.1/agy-claude-style-v4.3.1.zip'
+      'https://github.com/San-Y108/agy-claude-style/releases/download/v4.3.1/agy-claude-style-v4.3.1.zip'
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -177,7 +177,7 @@ test('applyPluginUpdate & CLI check-update/update upgrade sandboxed plugin while
       res.end(
         JSON.stringify({
           tag_name: 'v9.9.9',
-          html_url: 'https://github.com/0DNANCY/agy-claude-style/releases/tag/v9.9.9',
+          html_url: 'https://github.com/San-Y108/agy-claude-style/releases/tag/v9.9.9',
           body: 'Test v9.9.9 release',
           assets: [
             {

@@ -2,6 +2,23 @@
 
 All notable changes to **AGY Claude Style (`agy-claude-style`)** are documented in this file.
 
+## [v4.2.0] - 2026-12-03
+
+`v4.2.0` 基于上游 [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style) `v4.1.0` 新增 **子智能体迷你小 Claude 图标（Subagent Mini-Clawd Icons）** 与主 Clawd 指挥棒联动能力。
+
+### 🦀 子智能体小 Claude 图标 (`subagentMascots`)
+- **一子智能体一小 Claude**：运行子智能体（含嵌套子智能体与 Swarm 成员）时，输入框上边缘、主 Clawd 左侧自动排布对应数量的迷你像素 Clawd（`.ag-cs-subcrab-dock`），按创建时间稳定排序，不闪烁、不跳位。
+- **分阶段独立动画与主 Clawd 指挥态联动**：
+  - 每个小 Clawd 实时同步对应子智能体状态：思考中 (`thinking`)、工具执行 (`building`)、生成运行 (`typing`)、等待权限审批 (`notification`)，完成或停止时短暂播放庆祝 (`happy`) / 异常 (`error`) 动画后平滑退场。
+  - 当主会话等待后台子智能体执行时，主 Clawd 自动切换为**挥舞指挥棒 (`conducting`)** 动画。
+- **悬停信息 & 点击直达**：鼠标悬停显示与当前主题背景色无缝一致的柔和卡片（展示角色名与当前执行阶段，浅/深色及全色板自适应），点击小 Clawd 可直接跳转查看对应子智能体会话。
+- **防遮挡 & 独立开关**：窄屏自动计算可见槽位并以 `+N` 角标折叠溢出项；斜杠命令弹窗弹出时自动隐藏避让；在控制室、设置页与 `config.json` 中提供 `subagentMascots` 开关（默认开启）。
+
+### 🧪 测试扩充
+- 在 `test/mascot-core.test.mjs` 中补充 `collectRunningSubagents`、`subagentAnimation` 与主 Clawd `conducting` 状态的完整单元测试。
+
+---
+
 ## [v4.1.0] - 2026-11-28
 
 `v4.1.0` 新增 **插件内在线检查更新与热重载升级、控制室极简重构与外置联动跳转、动态壁纸首页字符波纹透明度/全量还原默认设置、上下文模型名完整展示**，同时修复自签回环端口 / TUN 代理导致的控制室 `HTTP 500`，并将 GitHub Actions 精简为纯源码极速打包工作流（[#29](https://github.com/0DNANCY/agy-claude-style/pull/29)）。

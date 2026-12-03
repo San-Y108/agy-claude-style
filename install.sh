@@ -2,14 +2,14 @@
 # AGY Claude Style - macOS & Linux One-Liner Installer / Updater / Uninstaller
 # Zero external Node.js or Git required on target machine.
 # Install / Update:
-#   curl -fsSL https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.sh | bash
 # Uninstall:
-#   curl -fsSL https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.sh | bash -s -- --uninstall
 set -euo pipefail
 
 PLUGIN_NAME="agy-claude-style"
 SIDECAR_NAME="agy-claude-style/panel"
-REPO_OWNER="0DNANCY"
+REPO_OWNER="San-Y108"
 REPO_NAME="agy-claude-style"
 LEGACY_LAUNCH_AGENT="io.github.0dnancy.agy-claude-style"
 

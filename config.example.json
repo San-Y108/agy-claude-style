@@ -16,6 +16,7 @@
   "homeRipple": true,
   "composerRestyle": true,
   "mascot": "crab",
+  "subagentMascots": true,
   "logoInk": "accent",
   "inlineStats": true,
   "ringMode": "context",

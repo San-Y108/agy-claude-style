@@ -96,6 +96,7 @@
         performanceBackdrop: ['梁武峰 性能人像背景', '选择梁武峰模式下 31 帧人像剪影的渲染区域'],
         smoothCaret: ['平滑输入光标', '输入框启用流畅过渡光标动画'],
         mascot: ['输入框像素螃蟹挂件', '在输入框/首页展示像素风小螃蟹动态彩蛋'],
+        subagentMascots: ['子智能体小 Claude 图标', '运行子智能体时在输入框上方为每个子智能体展示独立的小螃蟹图标'],
         homeRipple: ['首页字符矩阵波纹', '在欢迎页呈现柔和字符矩阵水波背景'],
         inlineStats: ['对话内嵌统计与剩余用量环', '在输入框底栏展示 Token 统计与剩余用量圆环'],
         ringMode: ['右下角圆环显示模式', '切换上下文剩余、模型配额剩余或双圆环模式'],
@@ -234,6 +235,7 @@
         performanceBackdrop: ['Liang Wufeng Portrait Backdrop', 'Where the 31-frame cutout portrait renders in Liang Wufeng mode'],
         smoothCaret: ['Smooth Caret', 'Animated caret transitions in composer'],
         mascot: ['Pixel Crab Mascot', 'Show pixel crab easter egg near composer/home'],
+        subagentMascots: ['Subagent Mini Claude Icons', 'Show a mini animated Clawd icon above composer for each running subagent'],
         homeRipple: ['Home Matrix Ripple', 'Subtle ambient matrix ripple on welcome canvas'],
         inlineStats: ['Inline Stats & Remaining Ring', 'Show token stats and remaining usage ring in footer'],
         ringMode: ['Bottom-Right Ring Mode', 'Context remaining, model quota remaining, or dual rings'],
@@ -299,7 +301,7 @@
       icon: '🎛',
       titleKey: 'grpInteraction',
       defaultOpen: true,
-      keys: ['effortSliderStyle', 'effortAccent', 'performanceBackdrop', 'smoothCaret', 'mascot', 'homeRipple'],
+      keys: ['effortSliderStyle', 'effortAccent', 'performanceBackdrop', 'smoothCaret', 'mascot', 'subagentMascots', 'homeRipple'],
     },
     {
       id: 'telemetry',
@@ -386,6 +388,7 @@
     'autoRelaunchWithCdp',
     'autoCheckUpdate',
     'rewindPanel',
+    'subagentMascots',
   ]);
 
   function allKeysOfGroup(group) {

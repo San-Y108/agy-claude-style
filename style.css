@@ -1391,10 +1391,13 @@ html[data-ag-cs-style] [data-ag-cs-effort="extra"] { color: var(--ag-cs-effort-x
 .ag-cs-crab:not([data-ready]) {
   visibility: hidden;
 }
-/* Tuck crab smoothly away when slash-command / mention popup opens directly above composer */
+/* Tuck crab & subagent mini-crabs smoothly away when slash-command / mention popup opens directly above composer */
 html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"]:has([role="listbox"], [role="option"], [data-testid="slash-command-menu"]) .ag-cs-crab,
 html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"] .relative.w-full:has([role="listbox"], [role="option"]) ~ .surface-composer .ag-cs-crab,
-html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"] div.relative.w-full:has([role="listbox"], [role="option"]) .ag-cs-crab {
+html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"] div.relative.w-full:has([role="listbox"], [role="option"]) .ag-cs-crab,
+html[data-ag-cs-style] [data-testid="agent-input-box"]:has([role="listbox"], [role="option"], [data-testid="slash-command-menu"]) .ag-cs-subcrab-dock,
+html[data-ag-cs-style] [data-testid="agent-input-box"] .relative.w-full:has([role="listbox"], [role="option"]) ~ .surface-composer .ag-cs-subcrab-dock,
+html[data-ag-cs-style] [data-testid="agent-input-box"] div.relative.w-full:has([role="listbox"], [role="option"]) .ag-cs-subcrab-dock {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -1443,17 +1446,270 @@ html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"] div
   cursor: grabbing;
 }
 
+/* Subagent Mini-Clawd Dock (1 mini pixel crab per running subagent) */
+.ag-cs-subcrab-dock {
+  position: absolute;
+  right: 82px;
+  bottom: 100%;
+  z-index: 9;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 2px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 120ms ease;
+}
+
+.ag-cs-subcrab-dock[data-ag-cs-has-main="0"] {
+  right: 12px;
+}
+
+.ag-cs-subcrab-dock:has(.ag-cs-subcrab:hover, .ag-cs-subcrab:focus-visible) {
+  z-index: 30;
+}
+
+.ag-cs-subcrab-dock[data-ag-cs-has-main="0"] .ag-cs-subcrab:first-child .ag-cs-subcrab-tip {
+  left: auto;
+  right: 0;
+  transform: translateY(4px);
+}
+
+.ag-cs-subcrab-dock[data-ag-cs-has-main="0"] .ag-cs-subcrab:first-child:hover .ag-cs-subcrab-tip,
+.ag-cs-subcrab-dock[data-ag-cs-has-main="0"] .ag-cs-subcrab:first-child:focus-visible .ag-cs-subcrab-tip {
+  transform: translateY(0);
+}
+
+.ag-cs-subcrab {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 36px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  animation: agCsSubcrabPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ag-cs-subcrab:not([data-ready]) {
+  visibility: hidden;
+}
+
+.ag-cs-subcrab.is-overflow-hidden {
+  display: none !important;
+}
+
+.ag-cs-subcrab.is-exiting {
+  animation: agCsSubcrabFadeOut 420ms ease 1350ms forwards;
+}
+
+.ag-cs-subcrab-sprite {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: calc(var(--ag-cs-mascot-w, 24) * 2px);
+  height: calc(var(--ag-cs-mascot-h, 16) * 2px);
+  transform: translateX(-50%) scale(0.6);
+  transform-origin: center bottom;
+  overflow: hidden;
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.ag-cs-subcrab:hover .ag-cs-subcrab-sprite,
+.ag-cs-subcrab:focus-visible .ag-cs-subcrab-sprite {
+  transform: translateX(-50%) translateY(-2px) scale(0.65);
+  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--ag-cs-accent, #d97757) 35%, transparent));
+}
+
+.ag-cs-subcrab-strip {
+  position: relative;
+  display: block;
+  width: calc(var(--ag-cs-mascot-cell-w, 0) * var(--ag-cs-mascot-columns, 8) * 2px);
+  height: calc(var(--ag-cs-mascot-strip-h, 0) * 2px);
+  background-image: var(--ag-cs-mascot-sheet, none);
+  background-repeat: no-repeat;
+  background-size: calc(var(--ag-cs-mascot-cell-w, 0) * var(--ag-cs-mascot-columns, 8) * 2px) auto;
+  image-rendering: pixelated;
+}
+
+.ag-cs-subcrab-strip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--muted-foreground, #88929f);
+  -webkit-mask: var(--ag-cs-crab-ink, none) no-repeat 0 0 / 100% 100%;
+  mask: var(--ag-cs-crab-ink, none) no-repeat 0 0 / 100% 100%;
+  image-rendering: pixelated;
+}
+
+.ag-cs-subcrab-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ag-cs-accent, #d97757);
+  box-shadow: 0 0 0 1.5px var(--ag-cs-canvas, var(--background, transparent)), 0 0 5px color-mix(in srgb, var(--ag-cs-accent, #d97757) 55%, transparent);
+  animation: agCsSubcrabPulse 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.ag-cs-subcrab[data-sub-state="waiting"] .ag-cs-subcrab-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 1.5px var(--ag-cs-canvas, var(--background, transparent)), 0 0 6px rgba(245, 158, 11, 0.7);
+  animation-duration: 0.9s;
+}
+
+.ag-cs-subcrab[data-sub-state="done"] .ag-cs-subcrab-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 1.5px var(--ag-cs-canvas, var(--background, transparent)), 0 0 5px rgba(34, 197, 94, 0.65);
+  animation: none;
+}
+
+.ag-cs-subcrab[data-sub-state="error"] .ag-cs-subcrab-dot {
+  background: #ef4444;
+  box-shadow: 0 0 0 1.5px var(--ag-cs-canvas, var(--background, transparent)), 0 0 5px rgba(239, 68, 68, 0.7);
+  animation: none;
+}
+
+.ag-cs-subcrab-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%) translateY(4px);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--ag-cs-composer-bg, var(--ag-cs-canvas, var(--background, #ffffff)));
+  border: 1px solid var(--ag-cs-border-1, var(--ag-cs-pill-border, rgba(128, 128, 128, 0.2)));
+  box-shadow: var(--ag-cs-composer-shadow, 0 4px 12px rgba(20, 20, 19, 0.08));
+  color: var(--foreground, inherit);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 220px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+.ag-cs-subcrab:hover .ag-cs-subcrab-tip,
+.ag-cs-subcrab:focus-visible .ag-cs-subcrab-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.ag-cs-subcrab-tip-name {
+  font-weight: 600;
+  color: var(--foreground, inherit);
+  max-width: 204px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-cs-subcrab-tip-status {
+  font-size: 10px;
+  color: var(--muted-foreground, #71717a);
+  max-width: 204px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-cs-subcrab-overflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 6px;
+  margin: 0 2px 3px 0;
+  border-radius: 999px;
+  background: var(--ag-cs-composer-bg, var(--ag-cs-canvas, var(--background, #ffffff)));
+  border: 1px solid var(--ag-cs-border-1, var(--ag-cs-pill-border, rgba(128, 128, 128, 0.22)));
+  color: var(--foreground, inherit);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: auto;
+  cursor: default;
+  flex-shrink: 0;
+}
+
+@keyframes agCsSubcrabPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.72);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes agCsSubcrabFadeOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.75);
+  }
+}
+
+@keyframes agCsSubcrabPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-cs-subcrab,
+  .ag-cs-subcrab.is-exiting,
+  .ag-cs-subcrab-dot {
+    animation: none !important;
+  }
+  .ag-cs-subcrab-sprite,
+  .ag-cs-subcrab-tip {
+    transition: none !important;
+  }
+}
+
 /* Prevent Queued-Message ("排队中的消息 / 待发消息"), Q&A / Permission Takeover Card,
    Side-Question Panel, and active Running-Tasks Panel from overlapping Clawd mascot
    (driven by syncCrabClearance() attributes — avoids global div:has(~ *) style invalidation). */
 html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="interaction-takeover-card"],
-html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="side-question-panel"] {
+html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="side-question-panel"],
+html[data-ag-cs-style][data-ag-cs-subcrabs="on"] [data-testid="interaction-takeover-card"],
+html[data-ag-cs-style][data-ag-cs-subcrabs="on"] [data-testid="side-question-panel"] {
   position: relative !important;
   z-index: 12 !important;
 }
 
 html[data-ag-cs-style][data-ag-cs-crab="on"] [data-testid="agent-input-box"] > div[data-ag-cs-queued="1"],
 html[data-ag-cs-style][data-ag-cs-crab="on"] #antigravity\.agentSidePanelInputBox > div[data-ag-cs-queued="1"],
+html[data-ag-cs-style][data-ag-cs-subcrabs="on"] [data-testid="agent-input-box"] > div[data-ag-cs-queued="1"],
+html[data-ag-cs-style][data-ag-cs-subcrabs="on"] #antigravity\.agentSidePanelInputBox > div[data-ag-cs-queued="1"],
 html[data-ag-cs-style] [data-ag-cs-takeover="1"] {
   margin-bottom: 46px !important;
   position: relative !important;

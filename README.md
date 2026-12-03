@@ -32,7 +32,7 @@
 </div>
 
 > [!NOTE]
-> **来源与贡献致谢**：本项目灵感及部分源码来源于 [Nwflower/dsh-claude-style](https://github.com/Nwflower/dsh-claude-style)；Codex 思考强度滑杆样式来源于 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider)；梁武峰思考强度滑杆样式来源于 [mobius/dsh-performance-slider](https://github.com/mobius/dsh-performance-slider)。原生插件宿主、三页签控制室与 Powertools 效率套件源自 [@NoFires](https://github.com/0DNANCY/agy-claude-style/pull/19)，长对话布局性能优化源自 [@liuhaodongliu990-cmyk](https://github.com/0DNANCY/agy-claude-style/pull/21)。详见 [来源声明](#来源声明)。
+> **开源衍生与来源致谢**：本项目是基于 [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)（MIT License）的增强衍生版本，在保留原版全部功能的基础上新增 **子智能体迷你小 Claude（Mini Clawd）实时状态图标与主 Clawd 指挥态联动**。上游项目灵感及部分源码来源于 [Nwflower/dsh-claude-style](https://github.com/Nwflower/dsh-claude-style)；Codex 思考强度滑杆样式来源于 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider)；梁武峰思考强度滑杆样式来源于 [mobius/dsh-performance-slider](https://github.com/mobius/dsh-performance-slider)。原生插件宿主、三页签控制室与 Powertools 效率套件源自 [@NoFires](https://github.com/0DNANCY/agy-claude-style/pull/19)，长对话布局性能优化源自 [@liuhaodongliu990-cmyk](https://github.com/0DNANCY/agy-claude-style/pull/21)。详见 [来源声明](#来源声明)。
 
 ---
 
@@ -143,6 +143,7 @@ Clawd 是由 [crab-assets.js](crab-assets.js) 与 [mascot-core.js](mascot-core.j
 | 🤏 **拎起来晃一晃** | 按住鼠标左键拖拽 Clawd | 进入悬空手舞足蹈模式 (`drag`)，松手才乖乖落地 |
 | 💤 **挂机小憩** | 对话安静超过 **60 秒** | 自动缩成一团进入 `sleeping` 呼呼模式，点一下或发消息立刻伸懒腰 `waking` |
 | 🎉 **任务报喜** | AI 回复完成或出现错误时 | 成功了开心蹦跶 (`happy`)，出错了也会陪你慌张一下 (`error`) |
+| 🦀 **子智能体小分队 (`v4.2.0` 新增)** | 当前会话运行子智能体 / Swarm 成员时 | 主 Clawd 挥舞指挥棒 (`conducting`)，左侧为**每个运行中的子智能体**展示一只独立的迷你小 Claude（各自按思考/工具/运行/等待审批动态切换动画，悬停查看角色与阶段，点击直达对应子智能体会话，完成时开心庆祝后退场；可在设置中开关 `subagentMascots`） |
 
 <details>
 <summary>🎀 <b>点此展开：偷看 Clawd 的全部 19 套双层精灵图档案</b></summary>
@@ -193,12 +194,12 @@ Clawd 是由 [crab-assets.js](crab-assets.js) 与 [mascot-core.js](mascot-core.j
 
 ```powershell
 # 一键安装或升级到最新版（无需 Git / 无需外部 Node.js）
-irm https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.ps1 | iex
 ```
 
 卸载插件（保留你的 `config.json` 与本地壁纸）：
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.ps1))) -Uninstall
 ```
 
 ---
@@ -207,12 +208,12 @@ irm https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.ps1 
 
 ```bash
 # 一键安装或升级到最新版（无需 Git / 无需外部 Node.js）
-curl -fsSL https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.sh | bash
 ```
 
 卸载插件（保留你的 `config.json` 与本地壁纸）：
 ```bash
-curl -fsSL https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/San-Y108/agy-claude-style/main/install.sh | bash -s -- --uninstall
 ```
 
 ---
@@ -220,7 +221,7 @@ curl -fsSL https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/insta
 ### 🧑‍💻 开发者本地 CLI / 手动克隆
 
 ```bash
-git clone https://github.com/0DNANCY/agy-claude-style.git
+git clone https://github.com/San-Y108/agy-claude-style.git
 cd agy-claude-style
 npm run setup      # 部署并启用原生插件（npm run status 查看状态，npm run uninstall 卸载）
 ```
@@ -255,6 +256,7 @@ npm run setup      # 部署并启用原生插件（npm run status 查看状态�
 | `homeRipple` | `boolean` | `true` | 🌊 首页交互式字符矩阵波纹背景 |
 | `composerRestyle` | `boolean` | `true` | 💊 极简胶囊工作区栏与输入框重排 |
 | `mascot` | `'crab'` \| `'off'` | `'crab'` | 🦀 输入框右上角像素螃蟹挂件 `Clawd` |
+| `subagentMascots` | `boolean` | `true` | 🦀 运行子智能体时在主 `Clawd` 左侧为每个子智能体展示独立迷你小 Claude 图标（支持悬停查看阶段与点击跳转） |
 | `logoInk` | `'accent'` \| `'foreground'` | `'accent'` | ✒️ 首页 Antigravity Logo 线条色调 |
 | `inlineStats` | `boolean` | `true` | 🍩 启用内嵌会话统计与右下角剩余用量圆环 |
 | `ringMode` | `'context'` \| `'quota'` | `'context'` | 🔋 右下角圆环显示上下文剩余或模型配额剩余 |
@@ -401,8 +403,9 @@ npm run uninstall
 <a id="来源声明"></a>
 ## 💌 来源声明
 
-本项目在设计与实现过程中参考、借鉴或整合了以下开源项目与社区贡献者代码，特此声明并致谢 🌸：
+本项目在设计与实现过程中基于上游项目并参考、借鉴或整合了以下开源项目与社区贡献者代码，特此声明并致谢 🌸：
 
+- **上游原始项目**：[https://github.com/0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)（MIT License）
 - **项目灵感来源及部分源码来源**：[https://github.com/Nwflower/dsh-claude-style](https://github.com/Nwflower/dsh-claude-style)
 - **Codex 思考强度滑杆样式**：[https://github.com/Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider)
 - **梁武峰思考强度滑杆样式**：[https://github.com/mobius/dsh-performance-slider](https://github.com/mobius/dsh-performance-slider)

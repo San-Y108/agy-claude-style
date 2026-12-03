@@ -29,7 +29,7 @@ try {
 
 const execFileAsync = promisify(execFile);
 
-export const REPO_OWNER = '0DNANCY';
+export const REPO_OWNER = 'San-Y108';
 export const REPO_NAME = 'agy-claude-style';
 export const REPO_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}`;
 export const RELEASES_PAGE_URL = `${REPO_URL}/releases`;
