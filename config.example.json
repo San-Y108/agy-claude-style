@@ -50,6 +50,7 @@
   "sidebarExtensionsSection": true,
   "pinnedHeaderExtensions": [],
   "pinnedSidebarExtensions": [],
+  "detachedConversations": [],
   "sidebarExtensionsExpanded": false,
   "hideOnClose": true,
   "sshRemoteStats": false,

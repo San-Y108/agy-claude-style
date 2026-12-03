@@ -37,7 +37,158 @@
     'data-ag-cs-sb-active',
     'data-ag-cs-sb-peek',
     'data-ag-cs-sb-nav-active',
+    'data-ag-cs-sb-detached',
   ];
+
+  const DETACHED_STORAGE_KEY = 'agCsDetachedConvos.v1';
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function looksLikeCascadeId(val) {
+    return typeof val === 'string' && UUID_RE.test(val.trim());
+  }
+
+  function extractRowCascadeId(row) {
+    if (!row) return '';
+    const parentRow = safeClosest(row, '.agy-sidebar-row');
+    const direct =
+      row.getAttribute?.('data-cascade-id') ||
+      row.getAttribute?.('data-conversation-id') ||
+      parentRow?.getAttribute?.('data-cascade-id') ||
+      parentRow?.getAttribute?.('data-conversation-id') ||
+      '';
+    if (direct) return String(direct).trim();
+
+    const anchor = safeMatches(row, 'a[href]') ? row : row.querySelector?.('a[href]');
+    const href = String(anchor?.getAttribute?.('href') || '');
+    if (href) {
+      const m = href.match(/\/(?:c|battle)\/([^/?#]+)/);
+      if (m && m[1]) return decodeURIComponent(m[1]);
+    }
+
+    // Read-only React Fiber prop lookup when sidebar row is a button without href/data-cascade-id
+    try {
+      const fKey = Object.keys(row).find((k) => k.startsWith('__reactFiber$'));
+      let f = fKey ? row[fKey] : null;
+      for (let hops = 0; f && hops < 18; hops += 1) {
+        const p = f.memoizedProps || f.pendingProps;
+        if (p && typeof p === 'object') {
+          const candidates = [
+            p.cascadeId,
+            p.conversationId,
+            p.trajectoryId,
+            p.id,
+            p.params?.cascadeId,
+            p.conversation?.cascadeId,
+            p.conversation?.id,
+            p.item?.cascadeId,
+            p.item?.id,
+            p.summary?.cascadeId,
+            p.trajectory?.cascadeId,
+          ];
+          for (const c of candidates) {
+            if (looksLikeCascadeId(c)) return c.trim();
+          }
+          if (typeof p.to === 'string') {
+            const m = p.to.match(/\/(?:c|battle)\/([^/?#]+)/);
+            if (m && looksLikeCascadeId(m[1])) return m[1].trim();
+          }
+        }
+        f = f.return;
+      }
+    } catch {}
+    return '';
+  }
+
+  function extractRowTitle(row) {
+    if (!row) return '';
+    const attrTitle = String(row.getAttribute?.('title') || '').trim();
+    if (attrTitle && attrTitle.length <= 160) return attrTitle;
+    try {
+      const cloneText = String(row.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cloneText) {
+        // Strip trailing short relative timestamps like "5m", "2h", "刚刚"
+        const cleaned = cloneText.replace(/\s+(?:\d+[smhdw]|just now|刚刚|刚才)$/i, '').trim();
+        return (cleaned || cloneText).slice(0, 96);
+      }
+    } catch {}
+    return '';
+  }
+
+  function findSidebarFiberContext() {
+    if (typeof document === 'undefined') return { store: null, router: null };
+    const anchors = [
+      document.querySelector?.('[data-testid="conversation-list-sidebar"]'),
+      document.querySelector?.('[data-testid="sidebar-navigation-items"]'),
+      document.querySelector?.('[data-testid="agent-input-box"]'),
+      document.querySelector?.('[data-testid="conversation-view"]'),
+    ].filter(Boolean);
+    let store = null;
+    let router = null;
+    for (const el of anchors) {
+      try {
+        const fKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+        let cur = fKey ? el[fKey] : null;
+        for (let hops = 0; cur && hops < 240; hops += 1) {
+          const v = cur.memoizedProps?.value;
+          if (v && typeof v === 'object') {
+            if (!store && v.store && typeof v.store.getState === 'function') store = v.store;
+            if (!router && typeof v.navigate === 'function' && v.routesByPath) router = v;
+            if (store && router) return { store, router };
+          }
+          cur = cur.return;
+        }
+      } catch {}
+    }
+    return { store, router };
+  }
+
+  function readSummaryTitleFromStore(store, cid) {
+    if (!store || !cid) return '';
+    try {
+      const st = store.getState?.() || {};
+      const entry =
+        st.trajectorySummaries?.summaries?.[cid] ||
+        st.cascadeTrajectorySummaries?.[cid] ||
+        null;
+      const s = entry?.summary && typeof entry.summary === 'object' ? entry.summary : entry;
+      const txt = String(s?.summary || s?.title || '').trim();
+      return txt.slice(0, 96);
+    } catch {
+      return '';
+    }
+  }
+
+  function navigateToDetachedConversation(cid, hiddenRowEl, router) {
+    const id = String(cid || '').trim();
+    if (!id) return false;
+    if (router && typeof router.navigate === 'function') {
+      try {
+        router.navigate({
+          to: '/c/$cascadeId',
+          params: { cascadeId: id },
+          search: (prev) => prev,
+        });
+        return true;
+      } catch {}
+    }
+    if (hiddenRowEl && typeof hiddenRowEl.click === 'function') {
+      try {
+        hiddenRowEl.click();
+        return true;
+      } catch {}
+    }
+    try {
+      if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+        const nextUrl = `/c/${encodeURIComponent(id)}${window.location?.search || ''}`;
+        window.history.pushState({}, '', nextUrl);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        return true;
+      }
+    } catch {}
+    return false;
+  }
 
   function normalizeText(raw) {
     return String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -221,6 +372,227 @@
     const peekEmptyKeys = new Set();
     const taggedAttrs = new Map();
     const headerKeyByEl = new WeakMap();
+    const rowByCid = new Map();
+    const titleCache = new Map();
+    let detachedSecEl = null;
+    let lastDetachedSig = '';
+
+    function readDetachedList(cfg) {
+      const out = [];
+      const seen = new Set();
+      const addAll = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const item of arr) {
+          const id = String(item || '').trim();
+          if (id && !seen.has(id)) {
+            seen.add(id);
+            out.push(id);
+          }
+        }
+      };
+      addAll(cfg?.detachedConversations);
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const raw = JSON.parse(localStorage.getItem(DETACHED_STORAGE_KEY) || '[]');
+          if (Array.isArray(raw) && !Array.isArray(cfg?.detachedConversations)) {
+            addAll(raw);
+          }
+        }
+      } catch {}
+      return out;
+    }
+
+    function persistDetachedList(nextList) {
+      const clean = Array.from(new Set(nextList.map((x) => String(x || '').trim()).filter(Boolean)));
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(DETACHED_STORAGE_KEY, JSON.stringify(clean));
+        }
+      } catch {}
+      if (typeof ctx.saveSetting === 'function') {
+        ctx.saveSetting('detachedConversations', clean);
+      }
+      ctx.scheduleSync?.();
+    }
+
+    function detachConversation(cid) {
+      const id = String(cid || '').trim();
+      if (!id) return;
+      const cfg = ctx.getCfg ? ctx.getCfg() : {};
+      const cur = readDetachedList(cfg);
+      if (cur.includes(id)) return;
+      persistDetachedList([id, ...cur]);
+    }
+
+    function restoreConversation(cid) {
+      const id = String(cid || '').trim();
+      if (!id) return;
+      const cfg = ctx.getCfg ? ctx.getCfg() : {};
+      const cur = readDetachedList(cfg);
+      persistDetachedList(cur.filter((x) => x !== id));
+    }
+
+    function unmountDetachedSection() {
+      if (detachedSecEl && detachedSecEl.parentElement) {
+        try {
+          detachedSecEl.parentElement.removeChild(detachedSecEl);
+        } catch {}
+      }
+      detachedSecEl = null;
+      lastDetachedSig = '';
+    }
+
+    function removeDetachButtons() {
+      if (typeof document === 'undefined' || !document.querySelectorAll) return;
+      document.querySelectorAll('.ag-cs-sb-detach-btn').forEach((btn) => {
+        try {
+          btn.remove();
+        } catch {}
+      });
+    }
+
+    function ensureRowDetachButton(row, cid, isZh) {
+      if (!row || !cid || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+      if (typeof row.appendChild !== 'function' || typeof row.querySelector !== 'function') return;
+      let btn = row.querySelector(':scope > .ag-cs-sb-detach-btn') || row.querySelector('.ag-cs-sb-detach-btn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ag-cs-sb-detach-btn';
+        btn.setAttribute('data-ag-no-i18n', '');
+        btn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3H3v10h10v-3"/><path d="M9 2h5v5"/><path d="M14 2L7.5 8.5"/></svg>';
+        btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        btn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+          const targetId = btn.getAttribute('data-detach-cid') || cid;
+          detachConversation(targetId);
+        });
+        row.appendChild(btn);
+      }
+      if (btn.getAttribute('data-detach-cid') !== cid) btn.setAttribute('data-detach-cid', cid);
+      const lbl = isZh ? '移至普通对话（从工作区隐藏）' : 'Move to General (hide from workspace)';
+      if (btn.title !== lbl) {
+        btn.title = lbl;
+        btn.setAttribute('aria-label', lbl);
+      }
+    }
+
+    function syncDetachedSection(detachedList, activeCid, store, router, isZh) {
+      if (
+        !Array.isArray(detachedList) ||
+        detachedList.length === 0 ||
+        typeof document === 'undefined' ||
+        typeof document.createElement !== 'function'
+      ) {
+        unmountDetachedSection();
+        return;
+      }
+      const navItems = document.querySelector?.('[data-testid="sidebar-navigation-items"]');
+      if (!navItems || !navItems.parentElement) {
+        unmountDetachedSection();
+        return;
+      }
+      const host = navItems.parentElement;
+      const extSec = host.querySelector?.(':scope > .ag-cs-ext-sidebar-sec') || null;
+      const anchorAfter = extSec || navItems;
+
+      if (!detachedSecEl) {
+        detachedSecEl = document.createElement('div');
+        detachedSecEl.className = 'ag-cs-detached-sec';
+        detachedSecEl.setAttribute('data-testid', 'ag-cs-detached-sec');
+        detachedSecEl.setAttribute('data-ag-no-i18n', '');
+      }
+      if (detachedSecEl.parentElement !== host || anchorAfter.nextSibling !== detachedSecEl) {
+        host.insertBefore(detachedSecEl, anchorAfter.nextSibling);
+      }
+
+      const items = detachedList.map((cid) => {
+        const hiddenRow = rowByCid.get(cid) || null;
+        const liveTitle =
+          (hiddenRow ? extractRowTitle(hiddenRow) : '') ||
+          readSummaryTitleFromStore(store, cid) ||
+          titleCache.get(cid) ||
+          (isZh ? `对话 ${cid.slice(0, 8)}` : `Chat ${cid.slice(0, 8)}`);
+        if (liveTitle) titleCache.set(cid, liveTitle);
+        return {
+          cid,
+          title: liveTitle,
+          active: Boolean(activeCid && activeCid === cid),
+        };
+      });
+
+      const sig = `${isZh ? 'zh' : 'en'}|${items.map((x) => `${x.cid}:${x.active ? 1 : 0}:${x.title}`).join('|')}`;
+      if (sig === lastDetachedSig) return;
+      lastDetachedSig = sig;
+
+      detachedSecEl.textContent = '';
+
+      const header = document.createElement('div');
+      header.className = 'ag-cs-detached-header';
+      header.textContent = isZh ? '普通对话' : 'General';
+      detachedSecEl.appendChild(header);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'ag-cs-detached-list';
+      for (const item of items) {
+        const rowBtn = document.createElement('div');
+        rowBtn.className = 'ag-cs-detached-row';
+        rowBtn.setAttribute('role', 'button');
+        rowBtn.setAttribute('tabindex', '0');
+        rowBtn.setAttribute('data-cascade-id', item.cid);
+        if (item.active) {
+          rowBtn.setAttribute('data-selected', 'true');
+          rowBtn.setAttribute('data-ag-cs-sb-active', '1');
+        }
+        rowBtn.title = item.title;
+
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'ag-cs-detached-icon';
+        iconSpan.setAttribute('aria-hidden', 'true');
+        iconSpan.innerHTML =
+          '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v7.5h-6.5l-3 2.5v-2.5h-1.5z"/></svg>';
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'ag-cs-detached-title';
+        titleSpan.textContent = item.title;
+
+        const restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button';
+        restoreBtn.className = 'ag-cs-detached-restore';
+        const restoreLbl = isZh ? '放回原工作区' : 'Restore to workspace';
+        restoreBtn.title = restoreLbl;
+        restoreBtn.setAttribute('aria-label', restoreLbl);
+        restoreBtn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h7a3 3 0 010 6H7"/><path d="M6 4L3 7l3 3"/></svg>';
+        restoreBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        restoreBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          restoreConversation(item.cid);
+        });
+
+        const openItem = (ev) => {
+          if (ev.target && ev.target.closest?.('.ag-cs-detached-restore')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const ctxNow = findSidebarFiberContext();
+          navigateToDetachedConversation(item.cid, rowByCid.get(item.cid) || null, ctxNow.router || router);
+        };
+        rowBtn.addEventListener('click', openItem);
+        rowBtn.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') openItem(ev);
+        });
+
+        rowBtn.appendChild(iconSpan);
+        rowBtn.appendChild(titleSpan);
+        rowBtn.appendChild(restoreBtn);
+        listEl.appendChild(rowBtn);
+      }
+      detachedSecEl.appendChild(listEl);
+    }
 
     function applyTag(el, attr, val) {
       if (!el) return;
@@ -269,6 +641,8 @@
       if (ctx.isDestroyed && ctx.isDestroyed()) return;
       const cfg = ctx.getCfg ? ctx.getCfg() : {};
       if (cfg.sidebarRestyle === false) {
+        unmountDetachedSection();
+        removeDetachButtons();
         clearAllTags();
         return;
       }
@@ -276,6 +650,12 @@
       const foldEmpty = cfg.sidebarFoldEmpty !== false;
       const pathname = typeof location !== 'undefined' ? String(location.pathname || '') : '';
       const activeCid = parseActiveCascadeId(pathname);
+      const detachedList = readDetachedList(cfg);
+      const detachedSet = new Set(detachedList);
+      const lang = String(cfg.language || 'zh-CN').toLowerCase();
+      const isZh = lang.startsWith('zh') || lang === 'yue';
+      const { store, router } = detachedList.length > 0 ? findSidebarFiberContext() : { store: null, router: null };
+      rowByCid.clear();
       const nextTags = new Map();
 
       const mark = (el, attr, val = '1') => {
@@ -334,25 +714,43 @@
 
         if (convoRows.length > 0) {
           peekEmptyKeys.delete(key);
-          mark(groupEl, 'data-ag-cs-sb-has-convos', '1');
-          if (mode === 'grouped' && bodySlots.length === 1 && !safeMatches(bodySlots[0], '[data-testid="conversation-row-sidebar"]')) {
-            mark(bodySlots[0], 'data-ag-cs-sb-children', '1');
-          } else {
-            for (const slot of bodySlots) {
-              if (!safeMatches(slot, '[data-testid="conversation-row-sidebar"]')) {
-                mark(slot, 'data-ag-cs-sb-children', '1');
+          const visibleRows = [];
+          for (const row of convoRows) {
+            const rowCid = extractRowCascadeId(row);
+            if (rowCid) rowByCid.set(rowCid, row);
+            if (rowCid && detachedSet.has(rowCid)) {
+              mark(row, 'data-ag-cs-sb-detached', '1');
+              const wrapRow = safeClosest(row, '.agy-sidebar-row');
+              if (wrapRow && wrapRow !== row && !wrapRow.querySelector?.('button[data-testid="project-header"]')) {
+                mark(wrapRow, 'data-ag-cs-sb-detached', '1');
+              }
+              continue;
+            }
+            if (rowCid) ensureRowDetachButton(row, rowCid, isZh);
+            visibleRows.push(row);
+          }
+
+          if (visibleRows.length > 0) {
+            mark(groupEl, 'data-ag-cs-sb-has-convos', '1');
+            if (mode === 'grouped' && bodySlots.length === 1 && !safeMatches(bodySlots[0], '[data-testid="conversation-row-sidebar"]')) {
+              mark(bodySlots[0], 'data-ag-cs-sb-children', '1');
+            } else {
+              for (const slot of bodySlots) {
+                if (!safeMatches(slot, '[data-testid="conversation-row-sidebar"]')) {
+                  mark(slot, 'data-ag-cs-sb-children', '1');
+                }
               }
             }
-          }
-          let groupHasActive = false;
-          for (const row of convoRows) {
-            if (isRowActive(row, activeCid)) {
-              groupHasActive = true;
-              mark(row, 'data-ag-cs-sb-active', '1');
+            let groupHasActive = false;
+            for (const row of visibleRows) {
+              if (isRowActive(row, activeCid)) {
+                groupHasActive = true;
+                mark(row, 'data-ag-cs-sb-active', '1');
+              }
             }
-          }
-          if (groupHasActive) {
-            mark(groupEl, 'data-ag-cs-sb-has-active', '1');
+            if (groupHasActive) {
+              mark(groupEl, 'data-ag-cs-sb-has-active', '1');
+            }
           }
           continue;
         }
@@ -385,6 +783,7 @@
         }
       }
 
+      syncDetachedSection(detachedList, activeCid, store, router, isZh);
       clearStaleTags(nextTags);
     }
 
@@ -466,10 +865,15 @@
 
     function destroy() {
       peekEmptyKeys.clear();
+      rowByCid.clear();
+      titleCache.clear();
+      unmountDetachedSection();
+      removeDetachButtons();
       clearAllTags();
     }
 
     return {
+      ownSelector: '.ag-cs-detached-sec, .ag-cs-sb-detach-btn',
       sync,
       onClick,
       destroy,

@@ -108,6 +108,7 @@ const DEFAULT_CONFIG = {
   sidebarExtensionsSection: true,
   pinnedHeaderExtensions: [],
   pinnedSidebarExtensions: [],
+  detachedConversations: [],
   sidebarExtensionsExpanded: false,
   hideOnClose: true,
   sshRemoteStats: false,
@@ -181,6 +182,7 @@ const CONFIG_VALIDATORS = {
   sidebarExtensionsSection: 'boolean',
   pinnedHeaderExtensions: { type: 'string[]', maxItems: 32, minItemLength: 1, maxItemLength: 128 },
   pinnedSidebarExtensions: { type: 'string[]', maxItems: 32, minItemLength: 1, maxItemLength: 128 },
+  detachedConversations: { type: 'string[]', maxItems: 200, minItemLength: 8, maxItemLength: 128 },
   sidebarExtensionsExpanded: 'boolean',
   hideOnClose: 'boolean',
   sshRemoteStats: 'boolean',
@@ -758,14 +760,14 @@ const REMOVE_EXPRESSION = `(() => {
     }
   }
   document
-    .querySelectorAll('[data-ag-cs-sb-group], [data-ag-cs-sb-header], [data-ag-cs-sb-children], [data-ag-cs-sb-empty], [data-ag-cs-sb-empty-row], [data-ag-cs-sb-empty-body], [data-ag-cs-sb-has-convos], [data-ag-cs-sb-has-active], [data-ag-cs-sb-active], [data-ag-cs-sb-peek], [data-ag-cs-sb-nav-active]')
+    .querySelectorAll('[data-ag-cs-sb-group], [data-ag-cs-sb-header], [data-ag-cs-sb-children], [data-ag-cs-sb-empty], [data-ag-cs-sb-empty-row], [data-ag-cs-sb-empty-body], [data-ag-cs-sb-has-convos], [data-ag-cs-sb-has-active], [data-ag-cs-sb-active], [data-ag-cs-sb-peek], [data-ag-cs-sb-nav-active], [data-ag-cs-sb-detached]')
     .forEach((el) => {
-      for (const a of ['data-ag-cs-sb-group', 'data-ag-cs-sb-header', 'data-ag-cs-sb-children', 'data-ag-cs-sb-empty', 'data-ag-cs-sb-empty-row', 'data-ag-cs-sb-empty-body', 'data-ag-cs-sb-has-convos', 'data-ag-cs-sb-has-active', 'data-ag-cs-sb-active', 'data-ag-cs-sb-peek', 'data-ag-cs-sb-nav-active']) {
+      for (const a of ['data-ag-cs-sb-group', 'data-ag-cs-sb-header', 'data-ag-cs-sb-children', 'data-ag-cs-sb-empty', 'data-ag-cs-sb-empty-row', 'data-ag-cs-sb-empty-body', 'data-ag-cs-sb-has-convos', 'data-ag-cs-sb-has-active', 'data-ag-cs-sb-active', 'data-ag-cs-sb-peek', 'data-ag-cs-sb-nav-active', 'data-ag-cs-sb-detached']) {
         el.removeAttribute(a);
       }
     });
   const nodes = document.querySelectorAll(
-    'style#${STYLE_ID}, style#ag-claude-style-theme-vars, style#ag-token-hud-style, .ag-cs-wallpaper-host, .ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-ripple-canvas, .ag-cs-crab, .ag-cs-subcrab-dock, .ag-cs-subcrab, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-rim-progress, .ag-cs-hud-footer-chip, .ag-cs-rewind-bar, .ag-cs-rewind-notice, .ag-cs-rewind-backdrop, .ag-cs-branch-btn, .ag-cs-edit-btn, .ag-cs-inline-edit, .ag-cs-file-menu, .ag-cs-file-submenu, .ag-cs-progress-card, .ag-cs-action-toast, .ag-cs-ext-header-bar, .ag-cs-ext-menu-btn, .ag-cs-ext-sidebar-sec, .ag-cs-ext-popover, .ag-cs-native-pin-btn, .ag-cs-ext-tooltip, .ag-cs-stage-bar, .ag-cs-stage-badge, .ag-cs-stage-meta-inline, #ag-cs-settings-sec, .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover, .ag-th-turn-bar, .ag-th-reopen-pill'
+    'style#${STYLE_ID}, style#ag-claude-style-theme-vars, style#ag-token-hud-style, .ag-cs-wallpaper-host, .ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-ripple-canvas, .ag-cs-crab, .ag-cs-subcrab-dock, .ag-cs-subcrab, .ag-cs-detached-sec, .ag-cs-sb-detach-btn, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-rim-progress, .ag-cs-hud-footer-chip, .ag-cs-rewind-bar, .ag-cs-rewind-notice, .ag-cs-rewind-backdrop, .ag-cs-branch-btn, .ag-cs-edit-btn, .ag-cs-inline-edit, .ag-cs-file-menu, .ag-cs-file-submenu, .ag-cs-progress-card, .ag-cs-action-toast, .ag-cs-ext-header-bar, .ag-cs-ext-menu-btn, .ag-cs-ext-sidebar-sec, .ag-cs-ext-popover, .ag-cs-native-pin-btn, .ag-cs-ext-tooltip, .ag-cs-stage-bar, .ag-cs-stage-badge, .ag-cs-stage-meta-inline, #ag-cs-settings-sec, .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover, .ag-th-turn-bar, .ag-th-reopen-pill'
   );
   nodes.forEach((n) => n.remove());
   return { removed: nodes.length };

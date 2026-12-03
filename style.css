@@ -1840,6 +1840,169 @@ html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-s
   font-variant-numeric: tabular-nums;
 }
 
+/* Detached Conversations (hidden from original workspace & mirrored into top General section) */
+html[data-ag-cs-style] [data-ag-cs-sb-detached="1"] {
+  display: none !important;
+}
+
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-sidebar"] {
+  position: relative;
+}
+
+.ag-cs-sb-detach-btn {
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground, #88929f);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  z-index: 4;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+[data-testid="conversation-row-sidebar"]:hover .ag-cs-sb-detach-btn,
+[data-testid="conversation-row-sidebar"]:focus-within .ag-cs-sb-detach-btn,
+.ag-cs-sb-detach-btn:focus-visible {
+  opacity: 0.78;
+  pointer-events: auto;
+}
+
+.ag-cs-sb-detach-btn:hover {
+  opacity: 1 !important;
+  background: var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.14));
+  color: var(--foreground, inherit);
+}
+
+.ag-cs-detached-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 4px;
+  padding: 0 2px;
+}
+
+.ag-cs-detached-header {
+  padding: 2px 8px 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground, #88929f);
+  user-select: none;
+}
+
+.ag-cs-detached-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ag-cs-detached-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 4px 28px 4px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ag-sidebar-text, var(--secondary-foreground, inherit));
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+html[data-ag-cs-style][data-ag-cs-sidebar-compact="on"] .ag-cs-detached-row {
+  min-height: 24px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.ag-cs-detached-row:hover {
+  background: var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.1));
+  color: var(--ag-sidebar-text-strong, var(--foreground, inherit));
+}
+
+.ag-cs-detached-row[data-selected="true"] {
+  background: color-mix(in srgb, var(--ag-cs-accent, #d97757) 13%, var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.08)));
+  color: var(--ag-sidebar-text-strong, var(--foreground, inherit));
+  font-weight: 500;
+}
+
+.ag-cs-detached-row[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--ag-cs-accent, #d97757);
+  pointer-events: none;
+}
+
+.ag-cs-detached-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted-foreground, #88929f);
+}
+
+.ag-cs-detached-row[data-selected="true"] .ag-cs-detached-icon {
+  color: var(--ag-cs-accent, #d97757);
+}
+
+.ag-cs-detached-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-cs-detached-restore {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground, #88929f);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.ag-cs-detached-row:hover .ag-cs-detached-restore,
+.ag-cs-detached-row:focus-within .ag-cs-detached-restore,
+.ag-cs-detached-restore:focus-visible {
+  opacity: 0.8;
+}
+
+.ag-cs-detached-restore:hover {
+  opacity: 1 !important;
+  background: var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.16));
+  color: var(--foreground, inherit);
+}
+
 /* Override Antigravity compiled_tailwind.css triple-gradient backdrop on row action buttons */
 html[data-ag-cs-style][data-ag-cs-sidebar="on"] body[data-agy-theme] .agy-sidebar-row .agy-row-actions,
 html[data-ag-cs-style][data-ag-cs-sidebar="on"] .agy-sidebar-row .agy-row-actions,
