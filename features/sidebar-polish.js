@@ -582,7 +582,51 @@
       }
     }
 
-    function syncDetachedSection(detachedList, activeCid, store, router, isZh) {
+    function findNativeNonWorkspaceTarget(projectRowSet) {
+      if (typeof document === 'undefined' || !document.querySelector) return null;
+      const sidebar = document.querySelector('[data-testid="conversation-list-sidebar"]') || document;
+      const allRows = sidebar.querySelectorAll
+        ? Array.from(sidebar.querySelectorAll('[data-testid="conversation-row-sidebar"]'))
+        : [];
+      for (const r of allRows) {
+        if (!r || projectRowSet.has(r)) continue;
+        if (r.closest?.('.ag-cs-detached-sec')) continue;
+        const itemEl = safeClosest(r, '.agy-sidebar-row') || r;
+        if (itemEl.parentElement) {
+          return { parent: itemEl.parentElement, before: itemEl };
+        }
+      }
+
+      // Fallback 1: native non-project section header (e.g. "Conversations" / "对话" / "Playground")
+      const secHeaders = sidebar.querySelectorAll
+        ? Array.from(sidebar.querySelectorAll('[data-testid="section-header"]'))
+        : [];
+      for (const sh of secHeaders) {
+        const txt = normalizeText(sh.textContent);
+        if (!txt || /project|workspace|工作[区區]|项目|專案|扩展|extension/i.test(txt)) continue;
+        if (/conversation|对话|對話|会話|playground|recent|general|无工作/i.test(txt)) {
+          const next = sh.nextElementSibling;
+          if (next && !isHeaderBoundaryNode(next)) {
+            return { parent: next, before: next.firstChild || null };
+          }
+          if (sh.parentElement) {
+            return { parent: sh.parentElement, before: sh.nextSibling };
+          }
+        }
+      }
+
+      // Fallback 2: directly after top nav / extensions section (without adding any custom header)
+      const navItems = document.querySelector('[data-testid="sidebar-navigation-items"]');
+      if (navItems && navItems.parentElement) {
+        const host = navItems.parentElement;
+        const extSec = host.querySelector?.(':scope > .ag-cs-ext-sidebar-sec') || null;
+        const anchorAfter = extSec || navItems;
+        return { parent: host, before: anchorAfter.nextSibling };
+      }
+      return null;
+    }
+
+    function syncDetachedSection(detachedList, activeCid, store, router, isZh, projectRowSet) {
       if (
         !Array.isArray(detachedList) ||
         detachedList.length === 0 ||
@@ -592,14 +636,11 @@
         unmountDetachedSection();
         return;
       }
-      const navItems = document.querySelector?.('[data-testid="sidebar-navigation-items"]');
-      if (!navItems || !navItems.parentElement) {
+      const target = findNativeNonWorkspaceTarget(projectRowSet);
+      if (!target || !target.parent) {
         unmountDetachedSection();
         return;
       }
-      const host = navItems.parentElement;
-      const extSec = host.querySelector?.(':scope > .ag-cs-ext-sidebar-sec') || null;
-      const anchorAfter = extSec || navItems;
 
       if (!detachedSecEl) {
         detachedSecEl = document.createElement('div');
@@ -607,8 +648,15 @@
         detachedSecEl.setAttribute('data-testid', 'ag-cs-detached-sec');
         detachedSecEl.setAttribute('data-ag-no-i18n', '');
       }
-      if (detachedSecEl.parentElement !== host || anchorAfter.nextSibling !== detachedSecEl) {
-        host.insertBefore(detachedSecEl, anchorAfter.nextSibling);
+      const { parent: host, before } = target;
+      if (detachedSecEl.parentElement !== host || (before && detachedSecEl.nextSibling !== before)) {
+        try {
+          if (before && before.parentElement === host && before !== detachedSecEl) {
+            host.insertBefore(detachedSecEl, before);
+          } else if (detachedSecEl.parentElement !== host) {
+            host.appendChild(detachedSecEl);
+          }
+        } catch {}
       }
 
       const items = detachedList.map((cid) => {
@@ -632,13 +680,6 @@
 
       detachedSecEl.textContent = '';
 
-      const header = document.createElement('div');
-      header.className = 'ag-cs-detached-header';
-      header.textContent = isZh ? '普通对话' : 'General';
-      detachedSecEl.appendChild(header);
-
-      const listEl = document.createElement('div');
-      listEl.className = 'ag-cs-detached-list';
       for (const item of items) {
         const rowBtn = document.createElement('div');
         rowBtn.className = 'ag-cs-detached-row';
@@ -650,12 +691,6 @@
           rowBtn.setAttribute('data-ag-cs-sb-active', '1');
         }
         rowBtn.title = item.title;
-
-        const iconSpan = document.createElement('span');
-        iconSpan.className = 'ag-cs-detached-icon';
-        iconSpan.setAttribute('aria-hidden', 'true');
-        iconSpan.innerHTML =
-          '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v7.5h-6.5l-3 2.5v-2.5h-1.5z"/></svg>';
 
         const titleSpan = document.createElement('span');
         titleSpan.className = 'ag-cs-detached-title';
@@ -688,12 +723,10 @@
           if (ev.key === 'Enter' || ev.key === ' ') openItem(ev);
         });
 
-        rowBtn.appendChild(iconSpan);
         rowBtn.appendChild(titleSpan);
         rowBtn.appendChild(restoreBtn);
-        listEl.appendChild(rowBtn);
+        detachedSecEl.appendChild(rowBtn);
       }
-      detachedSecEl.appendChild(listEl);
     }
 
     function applyTag(el, attr, val) {
@@ -792,6 +825,7 @@
       // 2. Project groups, conversation tree hierarchy, active parent linkage, and empty folding
       const headers = document.querySelectorAll ? Array.from(document.querySelectorAll('button[data-testid="project-header"]')) : [];
       const occMap = new Map();
+      const projectRowSet = new Set();
 
       for (const headerBtn of headers) {
         const key = computeHeaderKey(headerBtn, occMap);
@@ -819,6 +853,7 @@
           peekEmptyKeys.delete(key);
           const visibleRows = [];
           for (const row of convoRows) {
+            projectRowSet.add(row);
             const rowCid = extractRowCascadeId(row, titleToIdMap);
             if (rowCid) rowByCid.set(rowCid, row);
             if (rowCid && detachedSet.has(rowCid)) {
@@ -886,7 +921,7 @@
         }
       }
 
-      syncDetachedSection(detachedList, activeCid, store, router, isZh);
+      syncDetachedSection(detachedList, activeCid, store, router, isZh, projectRowSet);
       clearStaleTags(nextTags);
     }
 
