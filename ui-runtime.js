@@ -3185,7 +3185,9 @@
       activeCard.appendChild(subCrabState.dock);
       subCrabState.anchor = activeCard;
     }
-    subCrabState.dock.setAttribute('data-ag-cs-has-main', cfg.mascot === 'crab' ? '1' : '0');
+    if (subCrabState.dock.getAttribute('data-ag-cs-has-main') !== (cfg.mascot === 'crab' ? '1' : '0')) {
+      subCrabState.dock.setAttribute('data-ag-cs-has-main', cfg.mascot === 'crab' ? '1' : '0');
+    }
 
     updateSubCrabDockLayout();
     ensureSubCrabPoller();
@@ -5252,20 +5254,43 @@
     }
   }
 
+  let actionOffsetRaf = 0;
   function syncComposerActionOffset(card) {
-    if (!card || cfg.composerRestyle === false) {
-      if (card?.style) card.style.removeProperty('--ag-cs-action-bottom');
+    if (!card || !card.style) return;
+    if (cfg.composerRestyle === false) {
+      if (typeof card.style.removeProperty === 'function') card.style.removeProperty('--ag-cs-action-bottom');
       return;
     }
-    const inputWrap = card.querySelector(':scope > div.relative.w-full');
-    if (!inputWrap) return;
-    const cardH = card.clientHeight || card.offsetHeight || 0;
-    const inputH = inputWrap.offsetHeight || 0;
-    if (cardH <= 0 || inputH <= 0) return;
-    const distBelowInput = Math.max(0, cardH - (inputWrap.offsetTop + inputH));
-    const nextBottom = `${Math.round(distBelowInput + 10)}px`;
-    if (card.style.getPropertyValue('--ag-cs-action-bottom') !== nextBottom) {
-      card.style.setProperty('--ag-cs-action-bottom', nextBottom);
+    const hasBottomHud = Boolean(card.querySelector?.(':scope > .ag-cs-hud-bottom-bar'));
+    if (!hasBottomHud) {
+      if (
+        typeof card.style.getPropertyValue === 'function' &&
+        typeof card.style.removeProperty === 'function' &&
+        card.style.getPropertyValue('--ag-cs-action-bottom')
+      ) {
+        card.style.removeProperty('--ag-cs-action-bottom');
+      }
+      return;
+    }
+    const measure = () => {
+      actionOffsetRaf = 0;
+      if (destroyed || !card.isConnected || typeof card.style?.setProperty !== 'function') return;
+      const inputWrap = card.querySelector(':scope > div.relative.w-full');
+      if (!inputWrap) return;
+      const cardH = card.clientHeight || card.offsetHeight || 0;
+      const inputH = inputWrap.offsetHeight || 0;
+      if (cardH <= 0 || inputH <= 0) return;
+      const distBelowInput = Math.max(0, cardH - (inputWrap.offsetTop + inputH));
+      const nextBottom = `${Math.round(distBelowInput + 10)}px`;
+      const prevBottom = typeof card.style.getPropertyValue === 'function' ? card.style.getPropertyValue('--ag-cs-action-bottom') : '';
+      if (prevBottom !== nextBottom) {
+        card.style.setProperty('--ag-cs-action-bottom', nextBottom);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      if (!actionOffsetRaf) actionOffsetRaf = requestAnimationFrame(measure);
+    } else {
+      measure();
     }
   }
 
@@ -6690,7 +6715,7 @@
     if (!el || !el.closest) return false;
     return Boolean(
       el.closest(
-        '.ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-crab, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-footer-chip, #' +
+        '.ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-crab, .ag-cs-subcrab-dock, .ag-cs-subcrab, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-footer-chip, #' +
           SETTINGS_SEC_ID +
           ', #ag-claude-style-css, #ag-claude-style-theme-vars, .ag-cs-wallpaper-host' +
           (FEATURE_OWN_SELECTORS.length ? ', ' + FEATURE_OWN_SELECTORS.join(', ') : '')
@@ -7381,6 +7406,14 @@
 
   function isIgnorableMutation(m) {
     if (isOwnPluginNode(m.target)) return true;
+    if (m.type === 'childList') {
+      const added = m.addedNodes ? Array.from(m.addedNodes) : [];
+      const removed = m.removedNodes ? Array.from(m.removedNodes) : [];
+      const allTouched = added.concat(removed);
+      if (allTouched.length > 0 && allTouched.every((n) => n && n.nodeType === 1 && isOwnPluginNode(n))) {
+        return true;
+      }
+    }
     if (m.type === 'attributes' && m.target !== document.body && m.target !== document.documentElement) {
       return true;
     }
@@ -7473,6 +7506,10 @@
     }
     for (const id of submitSyncTimers) clearTimeout(id);
     submitSyncTimers.clear();
+    if (actionOffsetRaf) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(actionOffsetRaf);
+      actionOffsetRaf = 0;
+    }
     if (caretRaf) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(caretRaf);
       caretRaf = 0;

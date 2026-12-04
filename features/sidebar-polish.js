@@ -8,8 +8,9 @@
 //   sidebarFoldEmpty is enabled, while letting users click an empty project to
 //   peek/collapse on demand and automatically clearing fold state once a chat exists.
 // - Allows moving ANY conversation (workspace, general/no-workspace, or branched/forked)
-//   freely between workspaces and the native non-workspace list via a floating picker menu
-//   without mutating host databases or breaking React DOM reconciliation.
+//   freely between workspaces and the native non-workspace list via a single body-mounted
+//   floating hover button + picker menu — zero DOM mutations inside React-owned sidebar rows,
+//   strict row-scoped UUID lookup with uniqueness guard, and 100% idempotent group mounting.
 // Registers on globalThis.__agCsFeatures.sidebarPolish.
 (function (root, factory) {
   const feature = factory();
@@ -48,6 +49,24 @@
   const OVERRIDES_STORAGE_KEY = 'agCsConvoOverrides.v1';
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const UUID_IN_TEXT_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+  const SAFE_ROW_PROP_KEYS = [
+    'cascadeId',
+    'conversationId',
+    'trajectoryId',
+    'branchId',
+    'forkId',
+    'id',
+    'to',
+    'href',
+    'params',
+    'conversation',
+    'item',
+    'summary',
+    'trajectory',
+    'chat',
+    'session',
+    'entry',
+  ];
 
   function looksLikeCascadeId(val) {
     return typeof val === 'string' && UUID_RE.test(val.trim());
@@ -64,59 +83,29 @@
     return '';
   }
 
-  function extractUuidFromValue(val, depth = 0) {
+  function extractRowUuidFromProps(val, depth = 0) {
     if (!val || depth > 2) return '';
     if (typeof val === 'string') {
       const trimmed = val.trim();
       if (UUID_RE.test(trimmed)) return trimmed;
       const fromPath = parseCascadeIdFromHref(trimmed);
       if (looksLikeCascadeId(fromPath)) return fromPath;
-      if (trimmed.length <= 180) {
+      if (depth === 0 && trimmed.length <= 120) {
         const m = trimmed.match(UUID_IN_TEXT_RE);
         if (m) return m[1];
       }
       return '';
     }
     if (typeof val !== 'object') return '';
-    if (val.$$typeof || val.nodeType || typeof val.getState === 'function') return '';
-    if (Array.isArray(val)) return '';
-    const priorityKeys = [
-      'cascadeId',
-      'conversationId',
-      'trajectoryId',
-      'branchId',
-      'forkId',
-      'id',
-      'to',
-      'href',
-      'params',
-      'conversation',
-      'item',
-      'summary',
-      'trajectory',
-      'chat',
-      'session',
-      'entry',
-      'data',
-      'node',
-      'row',
-    ];
-    for (const k of priorityKeys) {
-      if (Object.prototype.hasOwnProperty.call(val, k)) {
-        const hit = extractUuidFromValue(val[k], depth + 1);
-        if (hit) return hit;
-      }
+    if (val.$$typeof || val.nodeType || typeof val.getState === 'function' || Array.isArray(val)) return '';
+    // Never read from app/context/sidebar state objects
+    if (val.store || val.routesByPath || val.cascadeContext || val.activeCascadeId || val.selectedCascadeId) {
+      return '';
     }
-    if (depth === 0) {
-      let scanned = 0;
-      for (const k of Object.keys(val)) {
-        if (k === 'children' || k === 'style' || k === 'className' || k.startsWith('on')) continue;
-        if (scanned++ > 24) break;
-        const v = val[k];
-        if (typeof v === 'string') {
-          const hit = extractUuidFromValue(v, depth + 1);
-          if (hit) return hit;
-        }
+    for (const k of SAFE_ROW_PROP_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(val, k)) {
+        const hit = extractRowUuidFromProps(val[k], depth + 1);
+        if (hit) return hit;
       }
     }
     return '';
@@ -162,8 +151,7 @@
   function extractRowHref(row) {
     if (!row) return '';
     const anchor = safeMatches(row, 'a[href]') ? row : row.querySelector?.('a[href]');
-    const href = String(anchor?.getAttribute?.('href') || '').trim();
-    return href;
+    return String(anchor?.getAttribute?.('href') || '').trim();
   }
 
   function extractRowTitle(row) {
@@ -182,6 +170,20 @@
     return '';
   }
 
+  function isContextOrContainerFiber(f, originEl) {
+    if (!f) return true;
+    // Stop at React Context Providers
+    const v = f.memoizedProps?.value;
+    if (v && typeof v === 'object' && (v.store || v.routesByPath || v.cascadeContext)) return true;
+    // Stop immediately if we crossed into an ancestor DOM element containing multiple conversation rows
+    const sn = f.stateNode;
+    if (sn && sn !== originEl && sn.nodeType === 1 && typeof sn.querySelectorAll === 'function') {
+      if (sn.querySelectorAll('[data-testid="conversation-row-sidebar"]').length > 1) return true;
+      if (safeMatches(sn, '[data-testid="conversation-list-sidebar"], [data-testid="sidebar-split"]')) return true;
+    }
+    return false;
+  }
+
   function extractRowCascadeId(row, titleToIdMap = null) {
     if (!row) return '';
     const parentRow = safeClosest(row, '.agy-sidebar-row');
@@ -197,7 +199,8 @@
     const fromHref = parseCascadeIdFromHref(href);
     if (fromHref) return fromHref;
 
-    const probeEls = [row, row.firstElementChild, parentRow, row.parentElement].filter(Boolean);
+    // Strictly row-scoped React Fiber lookup (max 6 hops, stops at any list container or Context Provider)
+    const probeEls = [row, row.firstElementChild].filter(Boolean);
     const seenEls = new Set();
     for (const el of probeEls) {
       if (seenEls.has(el)) continue;
@@ -205,14 +208,15 @@
       try {
         const fKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
         let f = fKey ? el[fKey] : null;
-        for (let hops = 0; f && hops < 24; hops += 1) {
+        for (let hops = 0; f && hops < 6; hops += 1) {
+          if (hops > 0 && isContextOrContainerFiber(f, el)) break;
           if (typeof f.key === 'string') {
-            const keyHit = extractUuidFromValue(f.key, 0);
+            const keyHit = extractRowUuidFromProps(f.key, 0);
             if (keyHit) return keyHit;
           }
           const p = f.memoizedProps || f.pendingProps;
           if (p && typeof p === 'object') {
-            const hit = extractUuidFromValue(p, 0);
+            const hit = extractRowUuidFromProps(p, 0);
             if (hit) return hit;
           }
           f = f.return;
@@ -220,6 +224,7 @@
       } catch {}
     }
 
+    // Safe fallback: exact unique title match from Redux trajectorySummaries
     if (titleToIdMap && titleToIdMap.size > 0) {
       const title = normalizeText(extractRowTitle(row));
       if (title && titleToIdMap.has(title)) {
@@ -303,8 +308,7 @@
   function navigateToMovedConversation(cid, hiddenRowEl, savedHref, router) {
     const id = String(cid || '').trim();
     if (!id) return false;
-    // Prefer clicking hidden native row first for branched/forked chats so native route params are preserved
-    if (hiddenRowEl && typeof hiddenRowEl.click === 'function') {
+    if (hiddenRowEl && hiddenRowEl.isConnected && typeof hiddenRowEl.click === 'function') {
       try {
         hiddenRowEl.click();
         return true;
@@ -434,7 +438,11 @@
       depth++;
     }
 
-    const nextSib = cand.nextElementSibling;
+    // Skip our own mounted group nodes so flat/grouped detection never oscillates
+    let nextSib = cand.nextElementSibling;
+    while (nextSib && nextSib.classList?.contains?.('ag-cs-detached-sec')) {
+      nextSib = nextSib.nextElementSibling;
+    }
     const flatFollowingSibling =
       nextSib &&
       !isHeaderBoundaryNode(nextSib) &&
@@ -506,7 +514,6 @@
       for (const r of container.querySelectorAll('[data-testid="conversation-row-sidebar"]')) {
         add(r);
       }
-      // Also discover branched/forked conversation rows rendered outside conversation-row-sidebar
       for (const a of container.querySelectorAll('a[href*="/forked/"], a[href*="/c/"]')) {
         if (a.closest?.('[data-testid="conversation-row-sidebar"], [data-testid="sidebar-navigation-items"], .ag-cs-detached-sec')) {
           continue;
@@ -525,6 +532,7 @@
     const taggedAttrs = new Map();
     const headerKeyByEl = new WeakMap();
     const rowByCid = new Map();
+    const cidByRow = new WeakMap();
     const nativeTargetByCid = new Map();
     const hrefByCid = new Map();
     const titleCache = new Map();
@@ -532,51 +540,45 @@
     let latestWorkspaces = []; // [{ id, label }]
     let moveMenuEl = null;
     let moveMenuOutsideBound = false;
+    let floatBtnEl = null;
+    let floatTarget = null; // { row, cid, nativeTarget }
+    let floatHideTimer = null;
 
     function readOverrides(cfg) {
-      const map = {};
-      // 1. Legacy detachedConversations -> '__general__'
-      const legacyArr = Array.isArray(cfg?.detachedConversations) ? cfg.detachedConversations : null;
-      if (legacyArr) {
-        for (const raw of legacyArr) {
-          const id = String(raw || '').trim();
-          if (id) map[id] = GENERAL_TARGET;
-        }
-      } else {
-        try {
-          if (typeof localStorage !== 'undefined') {
-            const raw = JSON.parse(localStorage.getItem(DETACHED_STORAGE_KEY) || '[]');
-            if (Array.isArray(raw)) {
-              for (const item of raw) {
-                const id = String(item || '').trim();
-                if (id) map[id] = GENERAL_TARGET;
-              }
-            }
-          }
-        } catch {}
-      }
-
-      // 2. Unified conversationWorkspaceOverrides
       const cfgMap = cfg?.conversationWorkspaceOverrides;
-      if (cfgMap && typeof cfgMap === 'object' && !Array.isArray(cfgMap)) {
+      const hasUnified = cfgMap && typeof cfgMap === 'object' && !Array.isArray(cfgMap) && Object.keys(cfgMap).length > 0;
+      const map = {};
+
+      if (hasUnified) {
         for (const [k, v] of Object.entries(cfgMap)) {
           const cid = String(k || '').trim();
           const tgt = String(v || '').trim();
           if (cid && tgt) map[cid] = tgt;
         }
-      } else {
-        try {
-          if (typeof localStorage !== 'undefined') {
-            const raw = JSON.parse(localStorage.getItem(OVERRIDES_STORAGE_KEY) || '{}');
-            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-              for (const [k, v] of Object.entries(raw)) {
-                const cid = String(k || '').trim();
-                const tgt = String(v || '').trim();
-                if (cid && tgt) map[cid] = tgt;
-              }
+        return map;
+      }
+
+      // Check localStorage unified map when config doesn't specify one yet
+      try {
+        if (typeof localStorage !== 'undefined' && cfg?.conversationWorkspaceOverrides === undefined) {
+          const raw = JSON.parse(localStorage.getItem(OVERRIDES_STORAGE_KEY) || '{}');
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw)) {
+              const cid = String(k || '').trim();
+              const tgt = String(v || '').trim();
+              if (cid && tgt) map[cid] = tgt;
             }
+            if (Object.keys(map).length > 0) return map;
           }
-        } catch {}
+        }
+      } catch {}
+
+      // Legacy detachedConversations fallback only when conversationWorkspaceOverrides is empty/unset
+      if (Array.isArray(cfg?.detachedConversations)) {
+        for (const raw of cfg.detachedConversations) {
+          const id = String(raw || '').trim();
+          if (id) map[id] = GENERAL_TARGET;
+        }
       }
       return map;
     }
@@ -588,18 +590,15 @@
         const tgt = String(v || '').trim();
         if (cid && tgt) clean[cid] = tgt;
       }
-      const nextDetached = Object.entries(clean)
-        .filter(([, tgt]) => tgt === GENERAL_TARGET)
-        .map(([cid]) => cid);
       try {
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem(OVERRIDES_STORAGE_KEY, JSON.stringify(clean));
-          localStorage.setItem(DETACHED_STORAGE_KEY, JSON.stringify(nextDetached));
+          localStorage.removeItem(DETACHED_STORAGE_KEY);
         }
       } catch {}
+      // Single atomic config write (avoids double hot-reload)
       if (typeof ctx.saveSetting === 'function') {
         ctx.saveSetting('conversationWorkspaceOverrides', clean);
-        ctx.saveSetting('detachedConversations', nextDetached);
       }
       ctx.scheduleSync?.();
     }
@@ -668,6 +667,7 @@
           ev.preventDefault();
           ev.stopPropagation();
           closeMoveMenu();
+          hideFloatMoveBtn(true);
           onSelect();
         });
         menu.appendChild(item);
@@ -719,7 +719,6 @@
       document.body?.appendChild(menu);
       moveMenuEl = menu;
 
-      // Position menu cleanly inside viewport
       try {
         const vw = window.innerWidth || 1280;
         const vh = window.innerHeight || 800;
@@ -740,6 +739,122 @@
       }
     }
 
+    // Single body-mounted floating hover button (ZERO mutations to React-owned sidebar rows!)
+    function ensureFloatMoveBtn() {
+      if (floatBtnEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return floatBtnEl;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ag-cs-sb-float-move-btn';
+      btn.setAttribute('data-ag-no-i18n', '');
+      btn.innerHTML =
+        '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h9.5m0 0L9.5 3m2.5 2.5L9.5 8"/><path d="M13.5 10.5H4m0 0L6.5 8M4 10.5L6.5 13"/></svg>';
+      btn.addEventListener('pointerenter', () => {
+        if (floatHideTimer) {
+          clearTimeout(floatHideTimer);
+          floatHideTimer = null;
+        }
+      });
+      btn.addEventListener('pointerleave', () => hideFloatMoveBtn(false));
+      btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+        if (!floatTarget || !floatTarget.cid) return;
+        const cfg = ctx.getCfg ? ctx.getCfg() : {};
+        const lang = String(cfg.language || 'zh-CN').toLowerCase();
+        openMoveMenu(btn, floatTarget.cid, floatTarget.nativeTarget, lang.startsWith('zh') || lang === 'yue');
+      });
+      document.body?.appendChild(btn);
+      floatBtnEl = btn;
+      return btn;
+    }
+
+    function hideFloatMoveBtn(immediate = false) {
+      if (floatHideTimer) {
+        clearTimeout(floatHideTimer);
+        floatHideTimer = null;
+      }
+      if (moveMenuEl && !immediate) return;
+      const doHide = () => {
+        floatHideTimer = null;
+        if (moveMenuEl && !immediate) return;
+        if (floatBtnEl) floatBtnEl.classList.remove('is-show');
+        floatTarget = null;
+      };
+      if (immediate) doHide();
+      else floatHideTimer = setTimeout(doHide, 160);
+    }
+
+    function positionFloatMoveBtn(row, cid, nativeTarget) {
+      const btn = ensureFloatMoveBtn();
+      if (!btn || !row || !cid) return;
+      if (floatHideTimer) {
+        clearTimeout(floatHideTimer);
+        floatHideTimer = null;
+      }
+      const rect = row.getBoundingClientRect?.();
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        hideFloatMoveBtn(true);
+        return;
+      }
+      floatTarget = { row, cid, nativeTarget };
+      const cfg = ctx.getCfg ? ctx.getCfg() : {};
+      const lang = String(cfg.language || 'zh-CN').toLowerCase();
+      const isZh = lang.startsWith('zh') || lang === 'yue';
+      const lbl = isZh ? '移动到其他工作区 / 普通对话' : 'Move to workspace / General';
+      if (btn.title !== lbl) {
+        btn.title = lbl;
+        btn.setAttribute('aria-label', lbl);
+      }
+      // Position to the left of native trailing action icons (~30px from right edge of row)
+      const rightOffset = row.classList?.contains?.('ag-cs-detached-row') ? 26 : 30;
+      const x = Math.max(8, Math.round(rect.right - rightOffset));
+      const y = Math.round(rect.top + (rect.height - 20) / 2);
+      btn.style.left = `${x}px`;
+      btn.style.top = `${y}px`;
+      btn.classList.add('is-show');
+    }
+
+    function onSidebarPointerOver(ev) {
+      if (ctx.isDestroyed && ctx.isDestroyed()) return;
+      const cfg = ctx.getCfg ? ctx.getCfg() : {};
+      if (cfg.sidebarRestyle === false) return;
+      const t = ev?.target;
+      if (!t || !t.closest) return;
+      if (t.closest('.ag-cs-sb-float-move-btn, .ag-cs-sb-move-menu')) return;
+
+      const movedRow = safeClosest(t, '.ag-cs-detached-row');
+      if (movedRow) {
+        const cid = movedRow.getAttribute('data-cascade-id') || '';
+        if (cid) {
+          positionFloatMoveBtn(movedRow, cid, nativeTargetByCid.get(cid) || '');
+          return;
+        }
+      }
+
+      const row = safeClosest(t, '[data-testid="conversation-row-sidebar"]');
+      if (row && row.closest?.('[data-testid="conversation-list-sidebar"]')) {
+        const cid = cidByRow.get(row) || '';
+        if (cid) {
+          positionFloatMoveBtn(row, cid, nativeTargetByCid.get(cid) || '');
+          return;
+        }
+      }
+
+      if (!t.closest('[data-testid="conversation-list-sidebar"]')) {
+        hideFloatMoveBtn(false);
+      } else if (floatTarget && !floatTarget.row?.contains?.(t)) {
+        hideFloatMoveBtn(false);
+      }
+    }
+
+    function onSidebarScroll() {
+      if (floatBtnEl && floatBtnEl.classList.contains('is-show')) {
+        hideFloatMoveBtn(true);
+      }
+    }
+
     function unmountAllMovedGroups() {
       for (const entry of mountedGroups.values()) {
         if (entry?.el && entry.el.parentElement) {
@@ -751,64 +866,6 @@
       mountedGroups.clear();
     }
 
-    function removeMoveButtons() {
-      if (typeof document === 'undefined' || !document.querySelectorAll) return;
-      document.querySelectorAll('.ag-cs-sb-detach-btn').forEach((btn) => {
-        try {
-          btn.remove();
-        } catch {}
-      });
-    }
-
-    function ensureRowMoveButton(row, cid, nativeTarget, isZh) {
-      if (!row || !cid || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-      const wrapRow = safeClosest(row, '.agy-sidebar-row') || row;
-      const actionsHost =
-        row.querySelector?.('.agy-row-actions') ||
-        (wrapRow !== row ? wrapRow.querySelector?.('.agy-row-actions') : null) ||
-        null;
-      const mountHost = actionsHost || (wrapRow.tagName !== 'BUTTON' ? wrapRow : row.parentElement || row);
-      if (!mountHost || typeof mountHost.appendChild !== 'function') return;
-
-      let btn =
-        mountHost.querySelector?.(':scope > .ag-cs-sb-detach-btn') ||
-        wrapRow.querySelector?.('.ag-cs-sb-detach-btn') ||
-        row.querySelector?.('.ag-cs-sb-detach-btn');
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'ag-cs-sb-detach-btn';
-        btn.setAttribute('data-ag-no-i18n', '');
-        btn.innerHTML =
-          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h9.5m0 0L9.5 3m2.5 2.5L9.5 8"/><path d="M13.5 10.5H4m0 0L6.5 8M4 10.5L6.5 13"/></svg>';
-        btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-        btn.addEventListener('click', (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
-          const targetId = btn.getAttribute('data-move-cid') || cid;
-          const origTarget = btn.getAttribute('data-native-target') || nativeTarget;
-          openMoveMenu(btn, targetId, origTarget, isZh);
-        });
-      }
-      const inActions = Boolean(actionsHost);
-      btn.classList.toggle('is-inline-action', inActions);
-      if (inActions) {
-        if (btn.parentElement !== actionsHost) {
-          actionsHost.insertBefore(btn, actionsHost.firstChild);
-        }
-      } else if (btn.parentElement !== mountHost) {
-        mountHost.appendChild(btn);
-      }
-      if (btn.getAttribute('data-move-cid') !== cid) btn.setAttribute('data-move-cid', cid);
-      if (btn.getAttribute('data-native-target') !== nativeTarget) btn.setAttribute('data-native-target', nativeTarget);
-      const lbl = isZh ? '移动到其他工作区 / 普通对话' : 'Move to workspace / General';
-      if (btn.title !== lbl) {
-        btn.title = lbl;
-        btn.setAttribute('aria-label', lbl);
-      }
-    }
-
     function findNativeNonWorkspaceTarget(projectRowSet) {
       if (typeof document === 'undefined' || !document.querySelector) return null;
       const sidebar = document.querySelector('[data-testid="conversation-list-sidebar"]') || document;
@@ -818,6 +875,7 @@
       for (const r of allRows) {
         if (!r || projectRowSet.has(r)) continue;
         if (r.closest?.('.ag-cs-detached-sec')) continue;
+        if (r.getAttribute('data-ag-cs-sb-detached') === '1') continue;
         const itemEl = safeClosest(r, '.agy-sidebar-row') || r;
         if (itemEl.parentElement) {
           return { parent: itemEl.parentElement, before: itemEl };
@@ -831,12 +889,16 @@
         const txt = normalizeText(sh.textContent);
         if (!txt || /project|workspace|工作[区區]|项目|專案|扩展|extension/i.test(txt)) continue;
         if (/conversation|对话|對話|会話|playground|recent|general|无工作/i.test(txt)) {
-          const next = sh.nextElementSibling;
+          let next = sh.nextElementSibling;
+          while (next && next.classList?.contains?.('ag-cs-detached-sec')) {
+            next = next.nextElementSibling;
+          }
           if (next && !isHeaderBoundaryNode(next)) {
-            return { parent: next, before: next.firstChild || null };
+            const firstReal = Array.from(next.children || []).find((c) => !c.classList?.contains?.('ag-cs-detached-sec')) || null;
+            return { parent: next, before: firstReal };
           }
           if (sh.parentElement) {
-            return { parent: sh.parentElement, before: sh.nextSibling };
+            return { parent: sh.parentElement, after: sh };
           }
         }
       }
@@ -845,13 +907,36 @@
       if (navItems && navItems.parentElement) {
         const host = navItems.parentElement;
         const extSec = host.querySelector?.(':scope > .ag-cs-ext-sidebar-sec') || null;
-        const anchorAfter = extSec || navItems;
-        return { parent: host, before: anchorAfter.nextSibling };
+        return { parent: host, after: extSec || navItems };
       }
       return null;
     }
 
-    function renderMovedGroup(targetKey, host, before, cids, activeCid, store, router, isZh, inWorkspace) {
+    function placeElementIdempotently(el, host, anchor) {
+      if (!el || !host) return;
+      if (anchor?.after) {
+        const afterEl = anchor.after;
+        if (el.parentElement === host && afterEl.nextSibling === el) return;
+        try {
+          host.insertBefore(el, afterEl.nextSibling);
+        } catch {}
+        return;
+      }
+      const beforeEl = anchor?.before || null;
+      if (beforeEl && beforeEl.parentElement === host && beforeEl !== el) {
+        if (el.parentElement === host && el.nextSibling === beforeEl) return;
+        try {
+          host.insertBefore(el, beforeEl);
+        } catch {}
+        return;
+      }
+      if (el.parentElement === host && el.nextSibling === null) return;
+      try {
+        host.appendChild(el);
+      } catch {}
+    }
+
+    function renderMovedGroup(targetKey, host, anchor, cids, activeCid, store, router, isZh, inWorkspace) {
       if (!host || !Array.isArray(cids) || cids.length === 0) return false;
       let entry = mountedGroups.get(targetKey);
       if (!entry) {
@@ -867,15 +952,7 @@
       }
 
       const { el } = entry;
-      if (el.parentElement !== host || (before && el.nextSibling !== before)) {
-        try {
-          if (before && before.parentElement === host && before !== el) {
-            host.insertBefore(el, before);
-          } else if (el.parentElement !== host) {
-            host.appendChild(el);
-          }
-        } catch {}
-      }
+      placeElementIdempotently(el, host, anchor);
 
       const items = cids.map((cid) => {
         const hiddenRow = rowByCid.get(cid) || null;
@@ -916,19 +993,20 @@
         titleSpan.className = 'ag-cs-detached-title';
         titleSpan.textContent = item.title;
 
-        const moveBtn = document.createElement('button');
-        moveBtn.type = 'button';
-        moveBtn.className = 'ag-cs-detached-restore';
-        const moveLbl = isZh ? '移动到其他工作区 / 恢复默认' : 'Move / Restore';
-        moveBtn.title = moveLbl;
-        moveBtn.setAttribute('aria-label', moveLbl);
-        moveBtn.innerHTML =
-          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h9.5m0 0L9.5 3m2.5 2.5L9.5 8"/><path d="M13.5 10.5H4m0 0L6.5 8M4 10.5L6.5 13"/></svg>';
-        moveBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-        moveBtn.addEventListener('click', (ev) => {
+        const restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button';
+        restoreBtn.className = 'ag-cs-detached-restore';
+        const restoreLbl = isZh ? '恢复默认位置' : 'Restore original';
+        restoreBtn.title = restoreLbl;
+        restoreBtn.setAttribute('aria-label', restoreLbl);
+        restoreBtn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h7a3 3 0 010 6H7"/><path d="M6 4L3 7l3 3"/></svg>';
+        restoreBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        restoreBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          openMoveMenu(moveBtn, item.cid, item.nativeTarget, isZh);
+          hideFloatMoveBtn(true);
+          moveConversation(item.cid, '', item.nativeTarget);
         });
 
         const openItem = (ev) => {
@@ -949,7 +1027,7 @@
         });
 
         rowBtn.appendChild(titleSpan);
-        rowBtn.appendChild(moveBtn);
+        rowBtn.appendChild(restoreBtn);
         el.appendChild(rowBtn);
       }
 
@@ -993,8 +1071,8 @@
       const cfg = ctx.getCfg ? ctx.getCfg() : {};
       if (cfg.sidebarRestyle === false) {
         closeMoveMenu();
+        hideFloatMoveBtn(true);
         unmountAllMovedGroups();
-        removeMoveButtons();
         clearAllTags();
         return;
       }
@@ -1040,20 +1118,15 @@
         }
       }
 
-      // 2. Discover all project groups and their native rows
+      // 2. Pass 1: Discover all project groups and native rows, and validate UUID uniqueness
       const headers = document.querySelectorAll ? Array.from(document.querySelectorAll('button[data-testid="project-header"]')) : [];
       const occMap = new Map();
       const projectRowSet = new Set();
       const projectEntries = [];
       const seenWsIds = new Set();
+      const rawRowRecords = []; // { row, rawCid, nativeTarget }
+      const cidCounts = new Map();
       latestWorkspaces = [];
-
-      // Group overrides by targetKey
-      const overridesByTarget = new Map();
-      for (const [cid, tgt] of Object.entries(overrides)) {
-        if (!overridesByTarget.has(tgt)) overridesByTarget.set(tgt, []);
-        overridesByTarget.get(tgt).push(cid);
-      }
 
       for (const headerBtn of headers) {
         const key = computeHeaderKey(headerBtn, occMap);
@@ -1075,30 +1148,11 @@
         for (const slot of bodySlots) {
           for (const r of collectRowsInContainer(slot)) {
             convoRows.push(r);
+            projectRowSet.add(r);
+            const rawCid = extractRowCascadeId(r, titleToIdMap);
+            rawRowRecords.push({ row: r, rawCid, nativeTarget: wsIdent.id });
+            if (rawCid) cidCounts.set(rawCid, (cidCounts.get(rawCid) || 0) + 1);
           }
-        }
-
-        const visibleRows = [];
-        for (const row of convoRows) {
-          projectRowSet.add(row);
-          const rowCid = extractRowCascadeId(row, titleToIdMap);
-          if (rowCid) {
-            rowByCid.set(rowCid, row);
-            nativeTargetByCid.set(rowCid, wsIdent.id);
-            const h = extractRowHref(row);
-            if (h) hrefByCid.set(rowCid, h);
-          }
-          const override = rowCid ? overrides[rowCid] : '';
-          if (override && override !== wsIdent.id) {
-            mark(row, 'data-ag-cs-sb-detached', '1');
-            const wrapRow = safeClosest(row, '.agy-sidebar-row');
-            if (wrapRow && wrapRow !== row && !wrapRow.querySelector?.('button[data-testid="project-header"]')) {
-              mark(wrapRow, 'data-ag-cs-sb-detached', '1');
-            }
-            continue;
-          }
-          if (rowCid) ensureRowMoveButton(row, rowCid, wsIdent.id, isZh);
-          visibleRows.push(row);
         }
 
         projectEntries.push({
@@ -1109,25 +1163,50 @@
           headerSlot,
           bodySlots,
           convoRows,
-          visibleRows,
+          visibleRows: [],
         });
       }
 
-      // 3. Scan native non-workspace (General) & branched rows outside project groups
+      const generalRows = [];
       const sidebarRoot = document.querySelector?.('[data-testid="conversation-list-sidebar"]') || null;
       if (sidebarRoot) {
         const allSidebarRows = collectRowsInContainer(sidebarRoot);
         for (const row of allSidebarRows) {
           if (projectRowSet.has(row)) continue;
-          const rowCid = extractRowCascadeId(row, titleToIdMap);
-          if (rowCid) {
-            rowByCid.set(rowCid, row);
-            nativeTargetByCid.set(rowCid, GENERAL_TARGET);
-            const h = extractRowHref(row);
-            if (h) hrefByCid.set(rowCid, h);
-          }
+          const rawCid = extractRowCascadeId(row, titleToIdMap);
+          generalRows.push(row);
+          rawRowRecords.push({ row, rawCid, nativeTarget: GENERAL_TARGET });
+          if (rawCid) cidCounts.set(rawCid, (cidCounts.get(rawCid) || 0) + 1);
+        }
+      }
+
+      // Uniqueness safety gate: reject any CID matched by >1 DOM row so inherited/ambiguous IDs can NEVER corrupt the sidebar
+      for (const rec of rawRowRecords) {
+        const safeCid = rec.rawCid && cidCounts.get(rec.rawCid) === 1 ? rec.rawCid : '';
+        if (safeCid) {
+          cidByRow.set(rec.row, safeCid);
+          rowByCid.set(safeCid, rec.row);
+          nativeTargetByCid.set(safeCid, rec.nativeTarget);
+          const h = extractRowHref(rec.row);
+          if (h) hrefByCid.set(safeCid, h);
+        } else {
+          cidByRow.delete(rec.row);
+        }
+      }
+
+      // Group overrides by targetKey
+      const overridesByTarget = new Map();
+      for (const [cid, tgt] of Object.entries(overrides)) {
+        if (!overridesByTarget.has(tgt)) overridesByTarget.set(tgt, []);
+        overridesByTarget.get(tgt).push(cid);
+      }
+
+      // 3. Apply hide marks to moved-away rows in project groups & general list
+      for (const proj of projectEntries) {
+        for (const row of proj.convoRows) {
+          const rowCid = cidByRow.get(row) || '';
           const override = rowCid ? overrides[rowCid] : '';
-          if (override && override !== GENERAL_TARGET) {
+          if (override && override !== proj.wsId) {
             mark(row, 'data-ag-cs-sb-detached', '1');
             const wrapRow = safeClosest(row, '.agy-sidebar-row');
             if (wrapRow && wrapRow !== row && !wrapRow.querySelector?.('button[data-testid="project-header"]')) {
@@ -1135,39 +1214,51 @@
             }
             continue;
           }
-          if (rowCid) ensureRowMoveButton(row, rowCid, GENERAL_TARGET, isZh);
-          if (isRowActive(row, activeCid)) {
-            mark(row, 'data-ag-cs-sb-active', '1');
-          }
+          proj.visibleRows.push(row);
         }
       }
 
-      // 4. Render moved conversations into target workspaces + apply project group hierarchy & empty folding
+      for (const row of generalRows) {
+        const rowCid = cidByRow.get(row) || '';
+        const override = rowCid ? overrides[rowCid] : '';
+        if (override && override !== GENERAL_TARGET) {
+          mark(row, 'data-ag-cs-sb-detached', '1');
+          const wrapRow = safeClosest(row, '.agy-sidebar-row');
+          if (wrapRow && wrapRow !== row && !wrapRow.querySelector?.('button[data-testid="project-header"]')) {
+            mark(wrapRow, 'data-ag-cs-sb-detached', '1');
+          }
+          continue;
+        }
+        if (isRowActive(row, activeCid)) {
+          mark(row, 'data-ag-cs-sb-active', '1');
+        }
+      }
+
+      // 4. Render moved conversations into target workspaces + apply project hierarchy & empty folding
       const activeGroupTargets = new Set();
 
       for (const proj of projectEntries) {
         const { key, wsId, mode, groupEl, headerSlot, bodySlots, convoRows, visibleRows } = proj;
         const incomingRaw = wsId ? overridesByTarget.get(wsId) || [] : [];
-        // Filter out any conversation whose native home is ALREADY this workspace
         const incoming = incomingRaw.filter((cid) => nativeTargetByCid.get(cid) !== wsId);
 
         let movedHasActive = false;
         if (incoming.length > 0 && typeof document !== 'undefined' && typeof document.createElement === 'function') {
-          let mountParent = null;
-          let mountBefore = null;
-          if (mode === 'grouped' && bodySlots.length > 0 && !safeMatches(bodySlots[0], '[data-testid="conversation-row-sidebar"]')) {
-            mountParent = bodySlots[0];
-            mountBefore = bodySlots[0].firstChild || null;
-          } else if (mode === 'grouped') {
-            mountParent = groupEl;
-            mountBefore = headerSlot ? headerSlot.nextSibling : null;
-          } else if (headerSlot && headerSlot.parentElement) {
-            mountParent = headerSlot.parentElement;
-            mountBefore = headerSlot.nextSibling;
-          }
-          if (mountParent) {
+          // Always use one stable, idempotent anchor directly after headerSlot (never bounces between groupEl and bodySlots!)
+          const mountParent = mode === 'grouped' ? groupEl : headerSlot?.parentElement || null;
+          if (mountParent && headerSlot) {
             activeGroupTargets.add(wsId);
-            movedHasActive = renderMovedGroup(wsId, mountParent, mountBefore, incoming, activeCid, store, router, isZh, true);
+            movedHasActive = renderMovedGroup(
+              wsId,
+              mountParent,
+              { after: headerSlot },
+              incoming,
+              activeCid,
+              store,
+              router,
+              isZh,
+              true
+            );
           }
         }
 
@@ -1196,7 +1287,6 @@
               mark(groupEl, 'data-ag-cs-sb-has-active', '1');
             }
           }
-          // If this workspace originally had an empty placeholder ("还没有对话"), hide it while incoming moved rows exist
           if (incoming.length > 0) {
             for (const slot of bodySlots) {
               const emptyRowEl = findEmptyRowElement(slot);
@@ -1245,11 +1335,11 @@
         const target = findNativeNonWorkspaceTarget(projectRowSet);
         if (target && target.parent) {
           activeGroupTargets.add(GENERAL_TARGET);
-          renderMovedGroup(GENERAL_TARGET, target.parent, target.before, generalIncoming, activeCid, store, router, isZh, false);
+          renderMovedGroup(GENERAL_TARGET, target.parent, target, generalIncoming, activeCid, store, router, isZh, false);
         }
       }
 
-      // 6. Remove any stale mounted groups that no longer have incoming rows
+      // 6. Remove stale mounted groups
       for (const [tgtKey, entry] of Array.from(mountedGroups.entries())) {
         if (!activeGroupTargets.has(tgtKey)) {
           if (entry?.el && entry.el.parentElement) {
@@ -1286,7 +1376,7 @@
       const target = ev?.target;
       if (!target) return false;
 
-      if (moveMenuEl && !moveMenuEl.contains?.(target) && !safeClosest(target, '.ag-cs-sb-detach-btn, .ag-cs-detached-restore')) {
+      if (moveMenuEl && !moveMenuEl.contains?.(target) && !safeClosest(target, '.ag-cs-sb-float-move-btn, .ag-cs-detached-restore')) {
         closeMoveMenu();
       }
 
@@ -1351,7 +1441,6 @@
       return false;
     }
 
-    // Shift + Right-Click shortcut on any sidebar conversation row opens the move menu directly
     function onContextMenu(ev) {
       if (!ev || !ev.shiftKey || (ctx.isDestroyed && ctx.isDestroyed())) return;
       const t = ev.target;
@@ -1370,10 +1459,9 @@
         });
         return;
       }
-      const row = safeClosest(t, '[data-testid="conversation-row-sidebar"], .agy-sidebar-row');
+      const row = safeClosest(t, '[data-testid="conversation-row-sidebar"]');
       if (!row || !row.closest?.('[data-testid="conversation-list-sidebar"]')) return;
-      const { store } = findSidebarFiberContext();
-      const cid = extractRowCascadeId(row, buildUniqueTitleMapFromStore(store));
+      const cid = cidByRow.get(row) || '';
       if (!cid) return;
       ev.preventDefault();
       ev.stopPropagation();
@@ -1386,26 +1474,36 @@
     }
 
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('pointerover', onSidebarPointerOver, true);
       document.addEventListener('contextmenu', onContextMenu, true);
+      document.addEventListener('scroll', onSidebarScroll, true);
     }
 
     function destroy() {
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('pointerover', onSidebarPointerOver, true);
         document.removeEventListener('contextmenu', onContextMenu, true);
+        document.removeEventListener('scroll', onSidebarScroll, true);
       }
       closeMoveMenu();
+      hideFloatMoveBtn(true);
+      if (floatBtnEl && floatBtnEl.parentElement) {
+        try {
+          floatBtnEl.parentElement.removeChild(floatBtnEl);
+        } catch {}
+      }
+      floatBtnEl = null;
       peekEmptyKeys.clear();
       rowByCid.clear();
       nativeTargetByCid.clear();
       hrefByCid.clear();
       titleCache.clear();
       unmountAllMovedGroups();
-      removeMoveButtons();
       clearAllTags();
     }
 
     return {
-      ownSelector: '.ag-cs-detached-sec, .ag-cs-sb-detach-btn, .ag-cs-sb-move-menu',
+      ownSelector: '.ag-cs-detached-sec, .ag-cs-sb-float-move-btn, .ag-cs-sb-move-menu',
       sync,
       onClick,
       onEscape,

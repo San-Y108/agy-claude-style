@@ -1840,67 +1840,56 @@ html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-s
   font-variant-numeric: tabular-nums;
 }
 
-/* Detached Conversations (hidden from original workspace & mirrored into top General section) */
+/* Detached / Moved Conversations (hidden from original home & mirrored cleanly in target) */
 html[data-ag-cs-style] [data-ag-cs-sb-detached="1"] {
   display: none !important;
 }
 
-html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-sidebar"],
-html[data-ag-cs-style][data-ag-cs-sidebar="on"] .agy-sidebar-row {
-  position: relative;
-}
-
-.ag-cs-sb-detach-btn {
-  position: absolute;
-  right: 28px;
-  top: 50%;
-  transform: translateY(-50%);
+.ag-cs-sb-float-move-btn {
+  position: fixed;
+  z-index: 99990;
   width: 20px;
   height: 20px;
   padding: 0;
-  border: none;
+  border: 1px solid var(--ag-cs-border-1, rgba(128, 128, 128, 0.22));
   border-radius: 5px;
-  background: color-mix(in srgb, var(--ag-cs-sidebar, var(--sidebar, transparent)) 85%, transparent);
-  color: var(--muted-foreground, #88929f);
+  background: var(--ag-cs-composer-bg, var(--ag-cs-canvas, var(--background, #ffffff)));
+  color: var(--muted-foreground, #71717a);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  z-index: 10;
-  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
-.ag-cs-sb-detach-btn.is-inline-action {
-  position: relative;
-  right: auto;
-  top: auto;
-  transform: none;
-  background: transparent;
-  flex-shrink: 0;
-  opacity: 0.85;
+.ag-cs-sb-float-move-btn.is-show {
+  opacity: 0.92;
   pointer-events: auto;
 }
 
-[data-testid="conversation-row-sidebar"]:hover .ag-cs-sb-detach-btn,
-[data-testid="conversation-row-sidebar"]:focus-within .ag-cs-sb-detach-btn,
-.agy-sidebar-row:hover .ag-cs-sb-detach-btn,
-.agy-sidebar-row:focus-within .ag-cs-sb-detach-btn,
-.ag-cs-sb-detach-btn:focus-visible {
-  opacity: 0.88 !important;
-  pointer-events: auto !important;
-  visibility: visible !important;
-}
-
-.ag-cs-sb-detach-btn:hover {
-  opacity: 1 !important;
+.ag-cs-sb-float-move-btn:hover,
+.ag-cs-sb-float-move-btn:focus-visible {
+  opacity: 1;
   background: var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.14));
+  border-color: var(--ag-cs-accent, #d97757);
   color: var(--foreground, inherit);
+  outline: none;
 }
 
 .ag-cs-detached-sec {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+
+.ag-cs-detached-sec.is-in-workspace {
+  padding-left: 10px;
+  margin-top: 2px;
 }
 
 .ag-cs-detached-row {
