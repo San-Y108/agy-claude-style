@@ -1999,6 +1999,106 @@ html[data-ag-cs-style][data-ag-cs-sidebar-compact="on"] .ag-cs-detached-row {
   color: var(--foreground, inherit);
 }
 
+.ag-cs-detached-sec.is-in-workspace .ag-cs-detached-row {
+  padding-left: 12px;
+}
+
+/* Floating Move-to-Workspace Popover Menu (theme-matched light/dark) */
+.ag-cs-sb-move-menu {
+  position: fixed;
+  z-index: 99999;
+  min-width: 196px;
+  max-width: 260px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--ag-cs-composer-bg, var(--ag-cs-canvas, var(--background, #ffffff)));
+  border: 1px solid var(--ag-cs-border-1, var(--ag-cs-pill-border, rgba(128, 128, 128, 0.22)));
+  box-shadow: var(--ag-cs-composer-shadow, 0 8px 24px rgba(20, 20, 19, 0.14));
+  color: var(--foreground, inherit);
+  font-size: 12.5px;
+  line-height: 1.35;
+  user-select: none;
+}
+
+.ag-cs-sb-move-hdr {
+  padding: 4px 8px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground, #71717a);
+}
+
+.ag-cs-sb-move-sep {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--ag-cs-border-1, rgba(128, 128, 128, 0.18));
+}
+
+.ag-cs-sb-move-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground, inherit);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.ag-cs-sb-move-item:hover,
+.ag-cs-sb-move-item:focus-visible {
+  background: var(--ag-cs-hover-wash, rgba(128, 128, 128, 0.12));
+  outline: none;
+}
+
+.ag-cs-sb-move-item.is-current {
+  background: color-mix(in srgb, var(--ag-cs-accent, #d97757) 12%, transparent);
+  font-weight: 500;
+}
+
+.ag-cs-sb-move-item.is-restore {
+  color: var(--muted-foreground, #71717a);
+}
+
+.ag-cs-sb-move-item.is-restore:hover {
+  color: var(--foreground, inherit);
+}
+
+.ag-cs-sb-move-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted-foreground, #71717a);
+}
+
+.ag-cs-sb-move-item.is-current .ag-cs-sb-move-ic,
+.ag-cs-sb-move-item.is-current .ag-cs-sb-move-chk {
+  color: var(--ag-cs-accent, #d97757);
+}
+
+.ag-cs-sb-move-lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-cs-sb-move-chk {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* Override Antigravity compiled_tailwind.css triple-gradient backdrop on row action buttons */
 html[data-ag-cs-style][data-ag-cs-sidebar="on"] body[data-agy-theme] .agy-sidebar-row .agy-row-actions,
 html[data-ag-cs-style][data-ag-cs-sidebar="on"] .agy-sidebar-row .agy-row-actions,

@@ -109,6 +109,7 @@ const DEFAULT_CONFIG = {
   pinnedHeaderExtensions: [],
   pinnedSidebarExtensions: [],
   detachedConversations: [],
+  conversationWorkspaceOverrides: {},
   sidebarExtensionsExpanded: false,
   hideOnClose: true,
   sshRemoteStats: false,
@@ -183,6 +184,7 @@ const CONFIG_VALIDATORS = {
   pinnedHeaderExtensions: { type: 'string[]', maxItems: 32, minItemLength: 1, maxItemLength: 128 },
   pinnedSidebarExtensions: { type: 'string[]', maxItems: 32, minItemLength: 1, maxItemLength: 128 },
   detachedConversations: { type: 'string[]', maxItems: 200, minItemLength: 8, maxItemLength: 128 },
+  conversationWorkspaceOverrides: { type: 'stringMap', maxItems: 300, minKeyLength: 8, maxKeyLength: 128, minValLength: 1, maxValLength: 256 },
   sidebarExtensionsExpanded: 'boolean',
   hideOnClose: 'boolean',
   sshRemoteStats: 'boolean',
@@ -297,6 +299,24 @@ function validateConfigSetting(key, value) {
             it.length <= rule.maxItemLength &&
             !/[\x00-\x1f\x7f]/.test(it)
         )
+      );
+    }
+    if (rule.type === 'stringMap') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) return false;
+      const entries = Object.entries(value);
+      if (entries.length > rule.maxItems) return false;
+      return entries.every(
+        ([k, v]) =>
+          typeof k === 'string' &&
+          k.length >= rule.minKeyLength &&
+          k.length <= rule.maxKeyLength &&
+          !/[\x00-\x1f\x7f]/.test(k) &&
+          typeof v === 'string' &&
+          v.length >= rule.minValLength &&
+          v.length <= rule.maxValLength &&
+          !/[\x00-\x1f\x7f]/.test(v)
       );
     }
   }
@@ -767,7 +787,7 @@ const REMOVE_EXPRESSION = `(() => {
       }
     });
   const nodes = document.querySelectorAll(
-    'style#${STYLE_ID}, style#ag-claude-style-theme-vars, style#ag-token-hud-style, .ag-cs-wallpaper-host, .ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-ripple-canvas, .ag-cs-crab, .ag-cs-subcrab-dock, .ag-cs-subcrab, .ag-cs-detached-sec, .ag-cs-sb-detach-btn, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-rim-progress, .ag-cs-hud-footer-chip, .ag-cs-rewind-bar, .ag-cs-rewind-notice, .ag-cs-rewind-backdrop, .ag-cs-branch-btn, .ag-cs-edit-btn, .ag-cs-inline-edit, .ag-cs-file-menu, .ag-cs-file-submenu, .ag-cs-progress-card, .ag-cs-action-toast, .ag-cs-ext-header-bar, .ag-cs-ext-menu-btn, .ag-cs-ext-sidebar-sec, .ag-cs-ext-popover, .ag-cs-native-pin-btn, .ag-cs-ext-tooltip, .ag-cs-stage-bar, .ag-cs-stage-badge, .ag-cs-stage-meta-inline, #ag-cs-settings-sec, .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover, .ag-th-turn-bar, .ag-th-reopen-pill'
+    'style#${STYLE_ID}, style#ag-claude-style-theme-vars, style#ag-token-hud-style, .ag-cs-wallpaper-host, .ag-cs-home-panel-seat, .ag-cs-ripple-host, .ag-cs-ripple-canvas, .ag-cs-crab, .ag-cs-subcrab-dock, .ag-cs-subcrab, .ag-cs-detached-sec, .ag-cs-sb-detach-btn, .ag-cs-sb-move-menu, .ag-cs-inline-stats, .ag-cs-quota-ring, .ag-cs-context-ring, .ag-cs-ctx-popover, .ag-cs-effort-popover, .ag-cs-perf-backdrop, .ag-cs-smooth-caret, .ag-cs-turn-bar, .ag-cs-hud-top-bar, .ag-cs-hud-bottom-bar, .ag-cs-hud-rim-progress, .ag-cs-hud-footer-chip, .ag-cs-rewind-bar, .ag-cs-rewind-notice, .ag-cs-rewind-backdrop, .ag-cs-branch-btn, .ag-cs-edit-btn, .ag-cs-inline-edit, .ag-cs-file-menu, .ag-cs-file-submenu, .ag-cs-progress-card, .ag-cs-action-toast, .ag-cs-ext-header-bar, .ag-cs-ext-menu-btn, .ag-cs-ext-sidebar-sec, .ag-cs-ext-popover, .ag-cs-native-pin-btn, .ag-cs-ext-tooltip, .ag-cs-stage-bar, .ag-cs-stage-badge, .ag-cs-stage-meta-inline, #ag-cs-settings-sec, .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover, .ag-th-turn-bar, .ag-th-reopen-pill'
   );
   nodes.forEach((n) => n.remove());
   return { removed: nodes.length };

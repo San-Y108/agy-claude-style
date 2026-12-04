@@ -51,6 +51,7 @@
   "pinnedHeaderExtensions": [],
   "pinnedSidebarExtensions": [],
   "detachedConversations": [],
+  "conversationWorkspaceOverrides": {},
   "sidebarExtensionsExpanded": false,
   "hideOnClose": true,
   "sshRemoteStats": false,
