@@ -1845,13 +1845,14 @@ html[data-ag-cs-style] [data-ag-cs-sb-detached="1"] {
   display: none !important;
 }
 
-html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-sidebar"] {
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-sidebar"],
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] .agy-sidebar-row {
   position: relative;
 }
 
 .ag-cs-sb-detach-btn {
   position: absolute;
-  right: 26px;
+  right: 28px;
   top: 50%;
   transform: translateY(-50%);
   width: 20px;
@@ -1859,7 +1860,7 @@ html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-s
   padding: 0;
   border: none;
   border-radius: 5px;
-  background: transparent;
+  background: color-mix(in srgb, var(--ag-cs-sidebar, var(--sidebar, transparent)) 85%, transparent);
   color: var(--muted-foreground, #88929f);
   display: inline-flex;
   align-items: center;
@@ -1867,15 +1868,29 @@ html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-testid="conversation-row-s
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  z-index: 4;
+  z-index: 10;
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.ag-cs-sb-detach-btn.is-inline-action {
+  position: relative;
+  right: auto;
+  top: auto;
+  transform: none;
+  background: transparent;
+  flex-shrink: 0;
+  opacity: 0.85;
+  pointer-events: auto;
 }
 
 [data-testid="conversation-row-sidebar"]:hover .ag-cs-sb-detach-btn,
 [data-testid="conversation-row-sidebar"]:focus-within .ag-cs-sb-detach-btn,
+.agy-sidebar-row:hover .ag-cs-sb-detach-btn,
+.agy-sidebar-row:focus-within .ag-cs-sb-detach-btn,
 .ag-cs-sb-detach-btn:focus-visible {
-  opacity: 0.78;
-  pointer-events: auto;
+  opacity: 0.88 !important;
+  pointer-events: auto !important;
+  visibility: visible !important;
 }
 
 .ag-cs-sb-detach-btn:hover {
@@ -5468,5 +5483,23 @@ html[data-ag-cs-style][data-ag-cs-wp="global"][data-ag-cs-composer="on"] .surfac
 }
 html[data-ag-cs-style][data-ag-cs-wp="global"] .ag-cs-home-panel {
   background-color: color-mix(in srgb, var(--ag-cs-canvas, var(--card)) min(90%, calc(var(--ag-cs-wp-surface-alpha, 76%) + 8%)), transparent) !important;
+}
+
+/* Queued message "Send Now" Cmd+Enter shortcut badge */
+.ag-cs-send-now-kbd {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.4;
+  font-weight: 500;
+  opacity: 0.72;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  pointer-events: none;
+  vertical-align: middle;
 }
 

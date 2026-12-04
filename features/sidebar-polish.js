@@ -42,12 +42,67 @@
 
   const DETACHED_STORAGE_KEY = 'agCsDetachedConvos.v1';
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const UUID_IN_TEXT_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
   function looksLikeCascadeId(val) {
     return typeof val === 'string' && UUID_RE.test(val.trim());
   }
 
-  function extractRowCascadeId(row) {
+  function extractUuidFromValue(val, depth = 0) {
+    if (!val || depth > 2) return '';
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (UUID_RE.test(trimmed)) return trimmed;
+      if (trimmed.length <= 180) {
+        const m = trimmed.match(UUID_IN_TEXT_RE);
+        if (m) return m[1];
+      }
+      return '';
+    }
+    if (typeof val !== 'object') return '';
+    if (val.$$typeof || val.nodeType || typeof val.getState === 'function') return '';
+    if (Array.isArray(val)) return '';
+    const priorityKeys = [
+      'cascadeId',
+      'conversationId',
+      'trajectoryId',
+      'id',
+      'to',
+      'href',
+      'params',
+      'conversation',
+      'item',
+      'summary',
+      'trajectory',
+      'chat',
+      'session',
+      'entry',
+      'data',
+      'node',
+      'row',
+    ];
+    for (const k of priorityKeys) {
+      if (Object.prototype.hasOwnProperty.call(val, k)) {
+        const hit = extractUuidFromValue(val[k], depth + 1);
+        if (hit) return hit;
+      }
+    }
+    if (depth === 0) {
+      let scanned = 0;
+      for (const k of Object.keys(val)) {
+        if (k === 'children' || k === 'style' || k === 'className' || k.startsWith('on')) continue;
+        if (scanned++ > 24) break;
+        const v = val[k];
+        if (typeof v === 'string') {
+          const hit = extractUuidFromValue(v, depth + 1);
+          if (hit) return hit;
+        }
+      }
+    }
+    return '';
+  }
+
+  function extractRowCascadeId(row, titleToIdMap = null) {
     if (!row) return '';
     const parentRow = safeClosest(row, '.agy-sidebar-row');
     const direct =
@@ -65,38 +120,67 @@
       if (m && m[1]) return decodeURIComponent(m[1]);
     }
 
-    // Read-only React Fiber prop lookup when sidebar row is a button without href/data-cascade-id
-    try {
-      const fKey = Object.keys(row).find((k) => k.startsWith('__reactFiber$'));
-      let f = fKey ? row[fKey] : null;
-      for (let hops = 0; f && hops < 18; hops += 1) {
-        const p = f.memoizedProps || f.pendingProps;
-        if (p && typeof p === 'object') {
-          const candidates = [
-            p.cascadeId,
-            p.conversationId,
-            p.trajectoryId,
-            p.id,
-            p.params?.cascadeId,
-            p.conversation?.cascadeId,
-            p.conversation?.id,
-            p.item?.cascadeId,
-            p.item?.id,
-            p.summary?.cascadeId,
-            p.trajectory?.cascadeId,
-          ];
-          for (const c of candidates) {
-            if (looksLikeCascadeId(c)) return c.trim();
+    // Read-only React Fiber lookup (checks fiber.key + memoizedProps/pendingProps across row, child, and parent)
+    const probeEls = [row, row.firstElementChild, parentRow, row.parentElement].filter(Boolean);
+    const seenEls = new Set();
+    for (const el of probeEls) {
+      if (seenEls.has(el)) continue;
+      seenEls.add(el);
+      try {
+        const fKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+        let f = fKey ? el[fKey] : null;
+        for (let hops = 0; f && hops < 24; hops += 1) {
+          if (typeof f.key === 'string') {
+            const keyHit = extractUuidFromValue(f.key, 0);
+            if (keyHit) return keyHit;
           }
-          if (typeof p.to === 'string') {
-            const m = p.to.match(/\/(?:c|battle)\/([^/?#]+)/);
-            if (m && looksLikeCascadeId(m[1])) return m[1].trim();
+          const p = f.memoizedProps || f.pendingProps;
+          if (p && typeof p === 'object') {
+            const hit = extractUuidFromValue(p, 0);
+            if (hit) return hit;
           }
+          f = f.return;
         }
-        f = f.return;
+      } catch {}
+    }
+
+    // Fallback: exact unique title match from Redux trajectorySummaries
+    if (titleToIdMap && titleToIdMap.size > 0) {
+      const title = normalizeText(extractRowTitle(row));
+      if (title && titleToIdMap.has(title)) {
+        return titleToIdMap.get(title) || '';
+      }
+    }
+    return '';
+  }
+
+  function buildUniqueTitleMapFromStore(store) {
+    const map = new Map();
+    const dupes = new Set();
+    if (!store || typeof store.getState !== 'function') return map;
+    try {
+      const st = store.getState() || {};
+      const all = {
+        ...(st.cascadeTrajectorySummaries || {}),
+        ...(st.trajectorySummaries?.summaries || {}),
+      };
+      for (const [id, rawEntry] of Object.entries(all)) {
+        if (!looksLikeCascadeId(id) || !rawEntry) continue;
+        const s = rawEntry?.summary && typeof rawEntry.summary === 'object' ? rawEntry.summary : rawEntry;
+        const meta = s?.trajectoryMetadata || {};
+        if (meta.parentConversationId || Number(meta.nestingDepth || 0) > 0) continue;
+        const norm = normalizeText(s?.summary || s?.title || '');
+        if (!norm) continue;
+        if (dupes.has(norm)) continue;
+        if (map.has(norm)) {
+          map.delete(norm);
+          dupes.add(norm);
+        } else {
+          map.set(norm, id);
+        }
       }
     } catch {}
-    return '';
+    return map;
   }
 
   function extractRowTitle(row) {
@@ -453,8 +537,18 @@
 
     function ensureRowDetachButton(row, cid, isZh) {
       if (!row || !cid || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-      if (typeof row.appendChild !== 'function' || typeof row.querySelector !== 'function') return;
-      let btn = row.querySelector(':scope > .ag-cs-sb-detach-btn') || row.querySelector('.ag-cs-sb-detach-btn');
+      const wrapRow = safeClosest(row, '.agy-sidebar-row') || row;
+      const actionsHost =
+        row.querySelector?.('.agy-row-actions') ||
+        (wrapRow !== row ? wrapRow.querySelector?.('.agy-row-actions') : null) ||
+        null;
+      const mountHost = actionsHost || (wrapRow.tagName !== 'BUTTON' ? wrapRow : row.parentElement || row);
+      if (!mountHost || typeof mountHost.appendChild !== 'function') return;
+
+      let btn =
+        mountHost.querySelector?.(':scope > .ag-cs-sb-detach-btn') ||
+        wrapRow.querySelector?.('.ag-cs-sb-detach-btn') ||
+        row.querySelector?.('.ag-cs-sb-detach-btn');
       if (!btn) {
         btn = document.createElement('button');
         btn.type = 'button';
@@ -470,7 +564,15 @@
           const targetId = btn.getAttribute('data-detach-cid') || cid;
           detachConversation(targetId);
         });
-        row.appendChild(btn);
+      }
+      const inActions = Boolean(actionsHost);
+      btn.classList.toggle('is-inline-action', inActions);
+      if (inActions) {
+        if (btn.parentElement !== actionsHost) {
+          actionsHost.insertBefore(btn, actionsHost.firstChild);
+        }
+      } else if (btn.parentElement !== mountHost) {
+        mountHost.appendChild(btn);
       }
       if (btn.getAttribute('data-detach-cid') !== cid) btn.setAttribute('data-detach-cid', cid);
       const lbl = isZh ? '移至普通对话（从工作区隐藏）' : 'Move to General (hide from workspace)';
@@ -654,7 +756,8 @@
       const detachedSet = new Set(detachedList);
       const lang = String(cfg.language || 'zh-CN').toLowerCase();
       const isZh = lang.startsWith('zh') || lang === 'yue';
-      const { store, router } = detachedList.length > 0 ? findSidebarFiberContext() : { store: null, router: null };
+      const { store, router } = findSidebarFiberContext();
+      const titleToIdMap = buildUniqueTitleMapFromStore(store);
       rowByCid.clear();
       const nextTags = new Map();
 
@@ -716,7 +819,7 @@
           peekEmptyKeys.delete(key);
           const visibleRows = [];
           for (const row of convoRows) {
-            const rowCid = extractRowCascadeId(row);
+            const rowCid = extractRowCascadeId(row, titleToIdMap);
             if (rowCid) rowByCid.set(rowCid, row);
             if (rowCid && detachedSet.has(rowCid)) {
               mark(row, 'data-ag-cs-sb-detached', '1');
